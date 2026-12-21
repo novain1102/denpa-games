@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101010">
+  <meta name="description" content="电帕游戏 DENPA GAMES。汇聚同频，于此共振。我们做游戏，也做电子音乐。">
+  <title>电帕游戏 · DENPA GAMES</title>
+  <link rel="icon" href="Avatar.svg">
+  <link rel="stylesheet" href="index.css">
+  <script src="valley.js" defer></script>
+  <script src="signal.js" defer></script>
+  <script src="sound.js" defer></script>
+  <script src="horizon.js" defer></script>
+  <script src="relay.js" defer></script>
+</head>
+<body>
+  <div id="skyline" aria-hidden="true"><canvas id="sky"></canvas><canvas id="mist"></canvas></div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="air" aria-hidden="true"><i></i><i></i></div>
+  <canvas id="echo" aria-hidden="true"></canvas>
+  <header>
+    <div class="brand"><svg viewBox="-76 15 142 34" aria-hidden="true"><path transform="skewX(-9)" fill="currentColor" d="M-68 16h16v32h-16ZM-44 16h16v20h-16ZM-20 16h16v20h-16ZM4 16h16v32h-16ZM28 16h16v20h-16ZM52 16h16v20h-16Z"/></svg><span data-i="brand">电帕游戏</span></div>
+    <nav>
+      <button id="lang" aria-label="Switch to English">EN</button>
+      <button id="volume" aria-pressed="true" aria-label="声音"><svg viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9H7L13 4V20L7 15H3Z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M20 5a10 10 0 0 1 0 14"/><path class="off" d="M17 9l6 6m-6 0l6-6"/></g></svg></button>
+      <button id="intro" aria-haspopup="dialog"><span data-i="about">关于电帕</span> <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3H13V12" stroke="currentColor" stroke-width="1.65" fill="none"/></svg></button>
+      <button id="pause" hidden>暂停</button><button id="leave" hidden>退出</button>
+    </nav>
+  </header>
+  <main>
+    <div class="stage">
+      <div class="mark">
+        <img src="Screen-16x9.svg" alt="DENPA GAMES">
+        <video src="Denpa-Signal.mp4" preload="auto" playsinline disablepictureinpicture aria-hidden="true"></video>
+      </div>
+      <h1 data-i="tag">汇聚同频，于此共振</h1>
+      <button id="send"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M5 2 17 10 5 18Z"/></svg><span>发送信号</span></button>
+      <div role="status" class="status"></div>
+    </div>
+  </main>
+  <section id="relay" hidden>
+    <canvas id="flight" tabindex="0" aria-label="电波接力"></canvas>
+    <div id="hud">
+      <div><b id="distance">0000 m</b><div id="charge"><i></i><i></i><i></i></div></div>
+      <div id="region"><b id="district"></b><span id="route"></span><span id="best"></span></div>
+    </div>
+    <div id="powers"></div>
+    <div id="notice" role="status"></div>
+    <div id="relay-help" hidden>
+      <strong></strong>
+      <div id="inventory"></div>
+      <small></small>
+    </div>
+    <div id="guide" role="status"><strong></strong><span></span></div>
+  </section>
+  <dialog aria-labelledby="title">
+    <button class="close" aria-label="关闭" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4 20 20M20 4 4 20"/></svg></button>
+    <img src="Denpa-Wordmark-White.svg" alt="DENPA GAMES">
+    <h2 id="title" data-i="about"></h2>
+    <p data-i="studio"></p><p data-i="story"></p><p data-i="reply"></p>
+    <button class="reply"><span data-i="listen"></span> ▸</button>
+    <div class="settings">
+      <button id="switch"><span data-i="switch"></span> · <span id="scene-name"></span></button>
+      <button id="full"></button>
+    </div>
+  </dialog>
+</body>
+</html>
