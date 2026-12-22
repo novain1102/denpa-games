@@ -66,6 +66,7 @@ function createHorizon(){
   function landscape(speed){
     const width=Math.round(w*16*speed),step=width/16,base=Math.floor(h*.54);
     const c=surface(width,h-base);
+    const lights=[],beacons=[];
     function box(x,y,a,b,color){
       x=(Math.round(x)+width)%width;y=Math.round(y)-base;
       a=Math.max(1,Math.round(a));b=Math.max(1,Math.round(b));
@@ -104,20 +105,27 @@ function createHorizon(){
           if(rand()<.25){
             const pole=h*(.01+city*.036);
             box(x+3,y-pole,1,pole,tone);box(x,y-pole+1,7,1,tone);
-            if(city>.5)box(x+3,y-pole-1,1,1,238);
+            if(city>.5){
+              box(x+3,y-pole-1,1,1,238);
+              lights.push({x:x+3,y:Math.round(y-pole-1),width:1,lit:238,tone,roof:true});
+            }
           }
           const stride=row===0?4:5;
           for(let j=4;j<h-y;j+=stride){
             if(rand()<.27)continue;
             for(let i=2;i<a-2;i+=stride){
-              if(rand()<.43)box(x+i,y+j,stride-3,1,80+Math.floor(rand()*145));
+              if(rand()<.43){
+                const lit=80+Math.floor(rand()*145);
+                box(x+i,y+j,stride-3,1,lit);
+                if(lit%3===0&&y+j<h*.88)lights.push({x:x+i,y:Math.round(y+j),width:stride-3,lit,tone});
+              }
             }
           }
         }
         x+=a;
       }
     }
-    return {step,base,canvas:c.canvas,box,line,region,ridge,fir,town,width};
+    return {step,base,canvas:c.canvas,box,line,region,ridge,fir,town,width,lights,beacons};
   }
 
   function mountains(){
@@ -153,6 +161,7 @@ function createHorizon(){
     town(0);
     // 灯塔和水面的碎光
     for(const x of [9.3*step,10.9*step]){
+      layer.beacons.push({x:Math.round(x),y:Math.round(sea-h*.105)-4,sea:Math.round(sea)});
       for(let j=0;j<h*.105;j++)box(x-2-j*.075,sea-h*.105+j,5+j*.15,1,17);
       box(x-5,sea-h*.105-2,11,3,12);
       box(x-3,sea-h*.105-7,7,5,248);
@@ -208,6 +217,56 @@ function createHorizon(){
     w=width;h=height;seed=1998;
     atmosphere();
     layers=[mountains(),shore(),streets(),foreground()];
+    // 只在生成时检查一次遮挡，避免后排的灯透过前排建筑或山坡。
+    for(const layer of layers){
+      if(!layer.lights.length)continue;
+      const {canvas,width,base}=layer;
+      const pixels=canvas.getContext('2d').getImageData(0,0,width,canvas.height).data;
+      layer.lights=layer.lights.filter(lamp=>pixels[((lamp.y-base)*width+lamp.x)*4]===lamp.lit);
+    }
+  }
+  function glow(ctx,x,y,r,level){
+    const halo=ctx.createRadialGradient(x,y,0,x,y,r);
+    halo.addColorStop(0,'#fff');halo.addColorStop(1,'#fff0');
+    ctx.globalAlpha=level;ctx.fillStyle=halo;ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+  function illuminate(ctx,layer,left,t){
+    ctx.save();
+    for(const lamp of layer.lights){
+      const x=(lamp.x-left+layer.width)%layer.width;
+      if(x>w)continue;
+      const {y,tone,roof,lit}=lamp;
+      const phase=t*(roof?1.8:.62+lit%7*.09)+lamp.x*.13+y*1.37;
+      const level=fade(clip(.72+Math.sin(phase)*(roof?.67:1.5)));
+      ctx.globalAlpha=1;ctx.fillStyle=grey[Math.round(mix(tone,roof?254:lit,level))];
+      ctx.fillRect(x,y,lamp.width,1);
+      if(roof||lit>195)glow(ctx,x+.5,y+.5,roof?6:3,level*(roof?.62:.24));
+    }
+    for(const lamp of layer.beacons){
+      // 两座灯塔的扫光与水面共用相位，碎光随波错开。
+      const reach=Math.min(w*.46,h*.43);
+      const x=(lamp.x-left+layer.width+reach)%layer.width-reach,y=lamp.y;
+      if(x>w+reach)continue;
+      const phase=t*.96+lamp.x*.01,turn=Math.sin(phase);
+      const beam=reach*turn,intensity=(1+Math.cos(phase))/2;
+      if(Math.abs(beam)>2){
+        const cone=ctx.createLinearGradient(x,y,x+beam,y);
+        cone.addColorStop(0,'#fff');cone.addColorStop(1,'#fff0');
+        ctx.fillStyle=cone;ctx.globalAlpha=.13+.32*intensity;
+        ctx.beginPath();ctx.moveTo(x,y-1);
+        ctx.lineTo(x+beam,y-Math.abs(beam)*.13);
+        ctx.lineTo(x+beam,y+Math.abs(beam)*.065);ctx.lineTo(x,y+1);ctx.fill();
+      }
+      glow(ctx,x,y,10+intensity*15,.23+.6*intensity);
+      ctx.fillStyle='white';
+      for(let i=0;i<25;i++){
+        const p=i/25,wave=Math.sin(3*t-i*2.18);
+        const dx=(Math.sin(i*36)+wave*.42)*(2+p*h*.052)+turn*p*12;
+        ctx.globalAlpha=(1-p)*(.27+.54*intensity)*(.58+.42*wave);
+        ctx.fillRect(Math.round(x+dx),lamp.sea+Math.round(h*.14*p),2+i%6,1);
+      }
+    }
+    ctx.restore();
   }
   function draw(ctx,distance,time,reduced){
     const offset=Math.round((distance*w*.019+(reduced?0:time*1.25))%sky.width);
@@ -219,6 +278,7 @@ function createHorizon(){
       const left=(x%layer.width+layer.width)%layer.width;
       ctx.drawImage(layer.canvas,-left,layer.base);
       if(left+w>layer.width)ctx.drawImage(layer.canvas,layer.width-left,layer.base);
+      if(!reduced&&(layer.lights.length||layer.beacons.length))illuminate(ctx,layer,left,time);
     }
   }
   return {resize,draw};

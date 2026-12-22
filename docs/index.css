@@ -238,6 +238,33 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
  #inventory span {font-size:11px}
 }
 
+#result,#relay.finished #hud {display:none}
+#relay.finished {background:linear-gradient(transparent 19%,#080808ad 55%,#08080833 85%)}
+#relay.finished #result {
+  display:grid;grid-template-columns:1fr 1fr;inset:50% 0 auto;margin:auto;width:max-content;
+  text-align:center;row-gap:clamp(16px,4.8dvh,52px);
+}
+#result>div {
+  min-width:min(40vw,220px);padding:0 min(4vw,40px);
+  transform:var(--slant);font-size:clamp(13px,2dvh,20px);letter-spacing:.03em;
+}
+#result>div+div {border-left:1px solid #ffffff70;color:#dfdfdf}
+#result small {display:block;font-size:clamp(12px,1.8dvh,17px);letter-spacing:.18em;margin-bottom:1.4dvh}
+#result b {font-size:clamp(22px,min(7.8vw,6dvh),62px);line-height:1}
+#retry {
+  grid-column:1/-1;justify-self:center;gap:10px;pointer-events:auto;
+  transform:var(--slant);font-size:clamp(14px,1.9dvh,18px);letter-spacing:.12em;
+  padding:0 22px;background:#0b0b0ba6;border:1px solid #ffffffab;
+}
+#retry:hover,#retry:focus-visible {color:#080808;background:white}
+@media(prefers-reduced-motion:no-preference) {
+  #relay.finished #result {animation:appear .36s .22s both}
+  #relay.finished #flight {animation:land .52s linear}
+  @keyframes land {0%,100%{opacity:1}45%,48%{opacity:0}}
+  #retry svg {transition:rotate .4s}
+  #retry:hover svg {rotate:-180deg}
+}
+
 /* 月前薄云、星芒与山城窗灯。 */
 #skyline,#air {position:fixed;inset:0;overflow:hidden;pointer-events:none}
 #skyline canvas {image-rendering:pixelated;position:absolute}
