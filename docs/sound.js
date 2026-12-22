@@ -291,9 +291,10 @@ function createScore(c){
 
 // 独立播放的 60 小节和游戏用同一份谱。两轮主段各有 16 小节铺陈和 6 小节冲刺。
 function recordStep(score,i,at){
-  const bar=Math.floor(i/16)%60;
+  i%=60*16;
+  const bar=Math.floor(i/16);
   if(bar<8||bar>=52){
-    score.beat((bar<8?i:i-52*16)%128,at,bar<8?'sky':'out');
+    score.beat(bar<8?i:i-52*16,at,bar<8?'sky':'out');
     return;
   }
   const take=bar>=30?1:0;
