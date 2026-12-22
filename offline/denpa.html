@@ -769,316 +769,292 @@ document.addEventListener('keydown',event=>{
   if(event.code==='Space' && event.target===document.body && !document.body.classList.contains('gaming') && !event.repeat && !about.open){event.preventDefault();play()}
 });
 </script>
-<script>// 《月下接力 / Carrier Cut》· 180 BPM。16 格一小节，冲刺六小节。
+<script>// 《月下接力》· 90 BPM / 4/4 拍。飞行时钟每格是一个三十二分音符。
 const songTick=1/12,dropSteps=96,dropSeconds=dropSteps*songTick;
-// 四句的拾取谱。每对数是十六分位置和 MIDI 音高；末句由助推压到三小节。
-const relayChart=[
-  {stars:[[10,74],[30,81],[50,76]],item:[18,77,'magnet']},
-  {stars:[[6,77],[26,74],[46,79]],item:[14,72,'shield']},
-  {stars:[[10,74],[22,76],[38,77]],item:[54,81,'boost']},
-  {stars:[[10,79],[26,81],[42,84]]}
+
+// 主旋律按十六分音符书写。每个音写入起点、音高、长度，带标记的音由玩家演奏。
+const verse=[
+  [[0,69,2.4],[3,72,1.3],[5,74,3.4,'star'],[9,69,3.6,'magnet'],[15,65,2.4,'star']],
+  [[2,62,3.1],[6,65,2.2],[9,69,2.4,'star'],[12,65,3]],
+  [[0,67,2.2],[3,69,2.6,'star'],[7,70,2.5,'shield'],[10,74,2],[13,69,3,'star']],
+  [[1,72,2.1],[4,69,2.4],[7,67,2.1,'star'],[10,64,4.5]],
+  [[0,69,2.4],[3,72,1.3],[5,74,4.8,'star'],[11,69,3.3,'star'],[15,65,2.7]],
+  [[3,62,2,'star'],[6,65,2],[9,69,1.5],[11,72,3.6,'boost']],
+  [[0,70,2.1],[3,69,1.3],[5,67,3,'star'],[9,62,2.8],[13,65,2.3,'star']],
+  [[0,64,2],[3,67,1.3],[5,69,3,'star']]
 ];
+const relayChart=Array.from({length:4},()=>({stars:[]}));
+verse.forEach((bar,i)=>{
+  const row=relayChart[i>>1];
+  for(const [slot,n,,role] of bar){
+    const tick=(i%2)*32+slot*2;
+    if(role==='star')row.stars.push([tick,n]);
+    else if(role)row.item=[tick,n,role];
+  }
+});
+const opening=[
+  [[0,69,2.7],[3,72,1.4],[5,74,5.3],[12,69,3.6]],
+  [[0,65,2.7],[3,69,1.4],[5,72,4.3],[12,65,3]],
+  [[0,67,2.5],[3,69,1.5],[5,70,4],[10,74,2.8],[13,69,2.8]],
+  [[1,72,2.6],[5,69,3.8],[10,67,2.3],[13,64,2.4]]
+];
+const refrain=[
+  [[0,74,5],[6,72,1.6],[8,69,3],[12,65,3.7]],
+  [[0,67,2.1],[3,69,1.3],[5,72,3.8],[9,67,2.5],[12,64,3.5]],
+  [[0,69,2.3],[3,72,1.4],[5,74,7.8]]
+];
+const ending=[opening[0],[[0,65,3.5],[5,62,6.4]],[[0,67,2.2],[3,69,1.6],[5,72,5]],[[0,74,9]]];
+
 function createScore(c){
   const rate=c.sampleRate,tau=2*Math.PI,hz=n=>440*2**((n-69)/12);
-  let seed=1427;
-  const noise=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648-1);
+  const unit=songTick*2;
+  let seed=7583;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648-1);
   function sample(seconds,fn,channels=1){
     const buffer=c.createBuffer(channels,Math.ceil(seconds*rate),rate);
     for(let i=0;i<channels;i++){
       const data=buffer.getChannelData(i);
-      for(let j=0;j<data.length;j++)data[j]=fn(j/rate,j)*Math.min(1,(data.length-j)*260/rate);
+      for(let j=0;j<data.length;j++)data[j]=fn(j/rate,j)*Math.min(1,(data.length-j)*240/rate);
     }
     return buffer;
   }
-  const master=c.createGain(),mix=c.createWaveShaper(),space=c.createConvolver();
-  mix.curve=Float32Array.from({length:2049},(_,i)=>Math.tanh((i/1024-1)*1.55));
-  master.gain.value=.82;mix.connect(master).connect(c.destination);
-  const wet=c.createGain();wet.gain.value=.19;
-  space.buffer=sample(1.36,t=>t<.023?0:noise()*Math.exp(-5.1*t),2);
-  space.connect(wet).connect(mix);
-  const delay=c.createDelay(),feedback=c.createGain();
-  delay.delayTime.value=songTick*3;feedback.gain.value=.22;
-  delay.connect(feedback);feedback.connect(delay);feedback.connect(mix);
-  let bus=c.createGain();bus.connect(mix);
+  function gain(to,level=1){
+    const a=c.createGain();a.gain.value=level;a.connect(to);return a;
+  }
+  function filter(to,type,freq,q=.64){
+    const f=c.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;f.connect(to);return f;
+  }
+  const master=gain(c.destination,.82),mix=c.createWaveShaper();
+  mix.curve=Float32Array.from({length:4097},(_,i)=>Math.tanh((i/2048-1)*1.58));
+  mix.connect(master);
+  // 所有乐音共用一片短的立体声尾响。鼓和低音不进混响。
+  const room=c.createConvolver();
+  room.buffer=sample(2.78,t=>t<.032?0:rand()*Math.min(1,(t-.032)*33)*Math.exp(-2.62*(t-.032)),2);
+  room.connect(filter(filter(gain(mix,.465),'lowpass',4500),'highpass',320));
+  let bus=gain(mix),send=gain(room);
   function cut(){
-    const old=bus,t=c.currentTime;
-    old.gain.setTargetAtTime(0,t,.012);
-    bus=c.createGain();bus.connect(mix);
+    for(const v of [bus,send])v.gain.setTargetAtTime(0,c.currentTime,.012);
+    bus=gain(mix);send=gain(room);
   }
-  // 低频的长尾和短底鼓分开编排，军鼓叠双鼓腔、响弦与短促的拍手声。
-  let last=0,hold=0;
-  const fizz=()=>{const n=noise(),v=n-last;last=n;return v};
-  const kick=sample(.32,t=>Math.tanh(2.3*Math.sin(tau*(51*t+1.82*(1-Math.exp(-73*t)))))*Math.exp(-13*t)+noise()*.25*Math.exp(-355*t));
-  const snare=sample(.34,t=>{
-    const shell=Math.sin(tau*(183*t+.86*(1-Math.exp(-115*t))))+.36*Math.sin(tau*322*t);
-    const wire=noise()*.52+fizz()*.26;
-    return .64*Math.tanh(shell*2.2)*Math.exp(-26*t)+wire*(Math.exp(-14*t)+.55*Math.exp(-43*t));
+  function play(buf,at,amp,pitch=1){
+    const s=c.createBufferSource();
+    s.buffer=buf;s.playbackRate.value=pitch;s.connect(gain(bus,amp));s.start(at);
+  }
+  // 一枚圆底鼓，一次短促的拍击和一把闭镲。短底鼓先落，低音随后接过尾音。
+  const kick=sample(.31,t=>{
+    const phi=tau*(50*t+2.12*(1-Math.exp(-51*t))+.29*(1-Math.exp(-315*t)));
+    return Math.tanh(1.54*Math.sin(phi))*Math.exp(-t*(10+22*t))+.15*rand()*Math.exp(-530*t);
   });
-  const clap=sample(.27,t=>fizz()*.7*Math.exp(-18*t)+noise()*Math.exp(-150*(t%.011)-38*t));
-  const hat=sample(.105,t=>fizz()*Math.exp(-47*t));
-  const metal=[412,539,716,858,1073,1519];
-  const open=sample(.32,t=>{
-    const plates=metal.reduce((v,f)=>v+Math.sign(Math.sin(tau*f*t)),0);
-    return (fizz()*.69+.28*Math.sin(plates*1.7))*Math.exp(-12*t);
+  let low=0;
+  const high=()=>{const r=rand();low+=.54*(r-low);return r-low};
+  const snap=sample(.21,t=>{
+    const body=Math.sin(tau*(198*t+.45*(1-Math.exp(-119*t))))*Math.exp(-t*42);
+    const air=.25*rand()+.385*high();
+    return .54*body+.145*Math.sin(tau*341*t)*Math.exp(-t*53)+air*(Math.exp(-t*32)*.71+Math.exp(-t*56-(t%.010)*178)*.58);
   });
-  const rim=sample(.091,t=>(Math.sin(tau*510*t)+.57*Math.sin(tau*1690*t))*Math.exp(-68*t));
-  const hiss=sample(2,(t,j)=>{if(j%7===0)hold=noise();return (.74*fizz()+hold*.34)*Math.min(1,t*80)},2);
-  const chip=sample(.087,(t,j)=>{
-    if(j%17===0)hold=noise();
-    return (Math.round(4*Math.sin(tau*1370*t+hold*2))/4+fizz()*.36)*Math.exp(-57*t);
-  });
-  function hit(buffer,at,gain,pitch=1,pan=0){
-    const src=c.createBufferSource(),amp=c.createGain();
-    src.buffer=buffer;src.playbackRate.value=pitch;amp.gain.value=gain;src.connect(amp);
-    if(pan){const side=c.createStereoPanner();side.pan.value=pan;amp.connect(side).connect(bus)}
-    else amp.connect(bus);
-    src.start(at);
+  const hat=sample(.099,t=>high()*Math.exp(-56*t));
+  const rim=sample(.07,t=>(Math.sin(tau*786*t)+.42*Math.sin(tau*1850*t)+.86*high())*Math.exp(-88*t));
+  const air=sample(1.62,t=>rand()*(1-Math.exp(-22*t)));
+  function table(...levels){
+    return c.createPeriodicWave(new Float32Array(levels.length+1),new Float32Array([0,...levels]));
   }
-  function air(at,length,level,reverse=false){
-    const src=c.createBufferSource(),filter=c.createBiquadFilter(),amp=c.createGain();
-    src.buffer=hiss;src.loop=true;filter.type='bandpass';filter.Q.value=1.34;
-    filter.frequency.setValueAtTime(reverse?440:7900,at);
-    filter.frequency.exponentialRampToValueAtTime(reverse?10100:1200,at+length);
-    amp.gain.setValueAtTime(reverse?.002:level,at);
-    amp.gain.linearRampToValueAtTime(reverse?level:.0001,at+length-.012);
-    amp.gain.linearRampToValueAtTime(0,at+length);
-    src.connect(filter).connect(amp).connect(bus);src.start(at);src.stop(at+length);
+  const round=table(1,.73,.48,.29,.22,.17,.14,.12,.1,.07,.05,.04,.03,.02);
+  const silk=table(1,.49,.34,.24,.18,.135,.12,.11,.08,.074,.064,.048,.04,.029,.02,.013);
+  const wire=table(1,.31,.17,.047,.15,.091,.05,.018,.04);
+  function osc(shape,n,cents,node,at,len){
+    const s=c.createOscillator();
+    s.setPeriodicWave(shape);s.frequency.value=hz(n);s.detune.value=cents;
+    s.connect(node);s.start(at);s.stop(at+len+.008);
+    return s;
   }
-  function wave(...partials){
-    return c.createPeriodicWave(new Float32Array(partials.length+1),new Float32Array([0,...partials]));
+  function side(to,p){
+    const lr=c.createStereoPanner();lr.pan.value=p;lr.connect(to);return lr;
   }
-  const glass=wave(1,.22,.17,.06,.18,.04,.08),reed=wave(1,.32,.055,.13,.02,.08);
-  const sub=wave(1,.35,.15,.08),pure=wave(1),key=wave(1,.36,.15,.11,.13);
-  // 音头、保持和释放分别控制，延迟只接旋律与切片。
-  function tone(shape,n,at,length,level,pan=0,fx=0,slide=0){
-    const s=c.createOscillator(),a=c.createGain(),lr=c.createStereoPanner();
-    const low=shape===sub,pad=shape===reed;
-    s.setPeriodicWave(shape);s.frequency.setValueAtTime(hz(n),at);
-    if(low)s.frequency.setValueAtTime(hz(n)*1.48,at);
-    if(low)s.frequency.exponentialRampToValueAtTime(hz(n),at+.036);
-    if(slide){
-      s.frequency.setValueAtTime(hz(n),at+length*.54);
-      s.frequency.exponentialRampToValueAtTime(hz(n+slide),at+length*.92);
+  // 低音起音让开底鼓。冲刺时打开同一音色的滤波器，保留单一的低频线。
+  function bass(at,n,d,accent=false,drive=0){
+    const len=d*unit,amp=gain(bus,0),g=amp.gain;
+    const range=(accent?368:192)+drive*370;
+    const f=filter(amp,'lowpass',range,1.05+drive*1.5);
+    f.frequency.exponentialRampToValueAtTime(94+drive*94,at+len*.68);
+    g.setValueAtTime(0,at);g.linearRampToValueAtTime((accent?.38:.32)+drive*.038,at+.021);
+    g.linearRampToValueAtTime(.25,at+len*.65);g.linearRampToValueAtTime(0,at+len);
+    osc(round,n,0,f,at,len);
+  }
+  // 拨音的明亮泛音在音头收掉，只给尾音和冲刺留宽度。
+  function note(at,n,d,vel,wide=false){
+    const len=d*unit,a=gain(bus,0),g=a.gain,f=hz(n);
+    a.connect(send);
+    const lp=filter(a,'lowpass',f*(wide?5.45:10),.84);
+    lp.frequency.exponentialRampToValueAtTime(f*(wide?2.38:1.22),at+(wide?.29:.107));
+    g.setValueAtTime(0,at);g.linearRampToValueAtTime(vel,at+(wide?.012:.003));
+    if(wide){
+      g.exponentialRampToValueAtTime(vel*.7,at+len*.31);
+      g.exponentialRampToValueAtTime(vel*.41,at+len*.86);
+      g.exponentialRampToValueAtTime(.00003,at+len+.17);
+      for(const dir of [-1,1])osc(silk,n,dir*5,side(lp,dir*.45),at,len+.17);
+    }else{
+      g.exponentialRampToValueAtTime(vel*.424,at+.13);
+      g.exponentialRampToValueAtTime(.00003,at+len+.26);
+      const s=osc(wire,n,0,lp,at,len+.26);
+      const mod=c.createOscillator(),index=gain(s.frequency);
+      mod.frequency.value=f*3.004;
+      index.gain.setValueAtTime(f*2.96,at);
+      index.gain.exponentialRampToValueAtTime(.001,at+.096);
+      mod.connect(index);mod.start(at);mod.stop(at+.11);
     }
-    a.gain.setValueAtTime(0,at);
-    a.gain.linearRampToValueAtTime(level,at+(pad?.052:low?.008:.003));
-    if(low||pad)a.gain.linearRampToValueAtTime(level*(low?.66:.8),at+length*.78);
-    else a.gain.exponentialRampToValueAtTime(level*.22,at+length*.53);
-    a.gain.exponentialRampToValueAtTime(.00008,at+length);
-    lr.pan.value=pan;s.connect(a).connect(lr).connect(bus);
-    if(fx)lr.connect(space);
-    if(fx===2)lr.connect(delay);
-    s.start(at);s.stop(at+length+.003);
   }
-  // 一条带滑音的 303 式锯齿，包络重音打开共振峰；双锯齿低音只在反句出现。
-  const curve=Float32Array.from({length:1025},(_,i)=>Math.tanh(2.8*(i/512-1)));
-  function bass(n,at,steps,accent=false,slide=0,reese=false){
-    const length=steps*songTick,filter=c.createBiquadFilter(),a=c.createGain();
-    filter.type='lowpass';filter.Q.value=reese?1.6:accent?13:9;
-    const bright=accent?2390:890;
-    filter.frequency.setValueAtTime(reese?170:bright,at);
-    if(reese)filter.frequency.exponentialRampToValueAtTime(accent?1240:520,at+length*.52);
-    filter.frequency.exponentialRampToValueAtTime(reese?160:124,at+length*.96);
-    for(const detune of reese?[-21,21]:[0]){
-      const s=c.createOscillator();s.type='sawtooth';s.detune.value=detune;
-      s.frequency.setValueAtTime(hz(n),at);
-      if(slide){
-        s.frequency.setValueAtTime(hz(n),at+length*.42);
-        s.frequency.exponentialRampToValueAtTime(hz(n+slide),at+length*.84);
-      }
-      s.connect(filter);s.start(at);s.stop(at+length+.005);
+  function bed(at,pair,amount,beats,pump=0){
+    const duration=beats*unit;
+    const a=gain(bus,0),g=a.gain;
+    a.connect(send);
+    g.setValueAtTime(0,at);g.linearRampToValueAtTime(amount,at+.26);
+    for(let k=4;k<beats-2;k+=4){
+      const t=at+k*unit;
+      g.linearRampToValueAtTime(amount*.9,t-.046);
+      g.linearRampToValueAtTime(amount*(.9-pump*.8),t);
+      g.linearRampToValueAtTime(amount,t+.24);
     }
-    const drive=c.createWaveShaper();drive.curve=curve;
-    const peak=reese?(accent?.152:.116):accent?.124:.085;
-    a.gain.setValueAtTime(0,at);a.gain.linearRampToValueAtTime(peak,at+.005);
-    a.gain.linearRampToValueAtTime(peak*.69,at+length*.81);
+    g.linearRampToValueAtTime(amount*.8,at+duration-.09);
+    g.linearRampToValueAtTime(0,at+duration+.12);
+    const lp=filter(a,'lowpass',820);
+    lp.frequency.exponentialRampToValueAtTime(960+1300*pump,at+duration*.78);
+    for(const dir of [-1,1]){
+      const lr=side(lp,dir*.85);
+      for(const n of pair)osc(silk,n,dir*6,lr,at,duration+.12);
+    }
+  }
+  const palette=[
+    [26,53,57], // Dm
+    [34,53,62], // Bb
+    [31,58,62], // Gm
+    [33,55,60], // Am
+    [36,52,55]  // C
+  ];
+  function breath(at,length,up){
+    const src=c.createBufferSource(),a=gain(bus,0),g=a.gain;
+    src.buffer=air;
+    const f=filter(a,'bandpass',up?540:6500,1.1);
+    f.frequency.exponentialRampToValueAtTime(up?4800:1250,at+length);
+    g.setValueAtTime(up?0:.042,at);
+    g.linearRampToValueAtTime(up?.025:0,at+length-.093);
+    g.linearRampToValueAtTime(0,at+length);
+    src.connect(f);src.start(at);src.stop(at+length);
+  }
+  function swell(at,n,length){
+    // 反向淡入的和声延续前一个长音，在落点前收干净。
+    const a=gain(bus,0),f=filter(a,'lowpass',320);
+    a.connect(send);
+    a.gain.setValueAtTime(.0012,at);
+    a.gain.exponentialRampToValueAtTime(.036,at+length-.24);
     a.gain.linearRampToValueAtTime(0,at+length);
-    filter.connect(drive).connect(a).connect(bus);
+    f.frequency.exponentialRampToValueAtTime(1170,at+length-.15);
+    osc(silk,n,-4,side(f,-.74),at,length);
+    osc(silk,n,4,side(f,.74),at,length);
   }
-  // 载波略微滑入，调制深度随音头退去，尾音留下微弱的振动。
-  function lead(n,at,length,level,side){
-    const s=c.createOscillator(),mod=c.createOscillator(),index=c.createGain();
-    const a=c.createGain(),lr=c.createStereoPanner(),f=hz(n);
-    s.type='triangle';s.frequency.setValueAtTime(f*.976,at);
-    s.frequency.exponentialRampToValueAtTime(f,at+.028);
-    mod.frequency.value=f*2.006;
-    index.gain.setValueAtTime(f*1.78,at);
-    index.gain.exponentialRampToValueAtTime(f*.19,at+.146);
-    mod.connect(index).connect(s.frequency);
-    a.gain.setValueAtTime(0,at);a.gain.linearRampToValueAtTime(level,at+.005);
-    a.gain.exponentialRampToValueAtTime(level*.44,at+length*.65);
-    a.gain.exponentialRampToValueAtTime(.0001,at+length);
-    lr.pan.value=side;s.connect(a).connect(lr).connect(bus);lr.connect(space);lr.connect(delay);
-    mod.start(at);s.start(at);mod.stop(at+length);s.stop(at+length);
-  }
-  function glitch(at,count,base,level){
-    for(let j=0;j<count;j++){
-      const t=at+j*songTick*.5;
-      hit(chip,t,level*(1-.6*j/count),base*(j%3===1?.71:1),j%2?.62:-.62);
-      if(!(j%2))hit(snare,t,level*.56,1.7+j*.09);
-    }
-  }
-  // D 小调的八小节循环。第一次留下呼叫的空隙，第二次把相同音程移到高音区。
-  const roots=[26,26,34,36,26,29,31,33];
-  const chords=[
-    [53,57,64],[53,60,64],[50,53,57],[52,55,62],
-    [53,57,64],[53,57,60],[53,58,62],[52,55,61]
-  ];
-  // 格、音高、门长。D–A–E 的后半句下降，尾音在下一句换色。
-  const hook=[
-    [[0,62,3],[3,69,2],[6,76,5],[13,72,2]],
-    [[2,69,3],[8,65,2],[11,64,5]],
-    [[0,62,4],[7,69,1],[9,72,3],[14,69,2]],
-    [[3,67,3],[6,64,2],[11,62,4]],
-    [[0,74,2],[3,69,3],[6,76,5],[13,77,2]],
-    [[2,76,2],[5,72,3],[11,69,4]],
-    [[0,67,3],[3,74,3],[8,70,2],[13,69,2]],
-    [[2,64,3],[6,61,3],[11,57,3]]
-  ];
-  // 底鼓留给低频后半拍的反推。四种低音句依次回答同一条鼓线。
-  const lines=[
-    [[0,0,5],[7,12,2],[10,0,5,12]],
-    [[0,0,3],[3,12,2],[6,0,4],[13,7,3,-7]],
-    [[0,0,7],[9,7,2],[11,0,5]],
-    [[0,0,3],[6,0,3],[10,12,4,-12]]
-  ];
-  function beat(step,at,section,take=0,roll=Infinity){
-    const bar=Math.floor(step/16)%16,b=bar%8,k=step%16;
-    const intro=section==='sky',end=section==='out',run=section==='run',drop=section==='drop';
-    const peak=drop,thin=intro&&bar<4||end&&bar>=4||run&&take%2===1&&bar<2;
-    const breakBar=run&&(bar===7||bar===12||bar===13||bar===14);
-    const root=roots[b],late=take%2,turn=b%4===3,cut=turn&&k>=14;
-    // 底噪会随段落开合，换段前留一格全休止。
-    if(k===0)air(at,16*songTick,thin?.075:.058);
-    if(roll<=16){
-      const u=1-roll/16;
-      if(roll===16){air(at,14.9*songTick,.39,true);hit(kick,at,.54);tone(sub,26,at,.78,.29)}
-      if(roll===1)return;
-      if(roll<=8||k%2===0)hit(snare,at,.093+.235*u,.73+u*.74);
-      if(roll<=4)hit(snare,at+songTick/2,.156,1.2+u*.44);
-      if(roll===4)glitch(at,5,1.32,.123);
+  const dropBars=[1,4,0,0,1,4,0,0];
+  const pickup=(step)=>verse[Math.floor(step/32)%8].find(v=>v[3]&&v[0]*2===step%32);
+  // 同一个节拍贯穿全曲。先有低频脉搏，再出现反拍，最后把长音打开。
+  function beat(step,at,section,take=0,roll=Infinity,full=false){
+    if(step%2)return;
+    const bar=Math.floor(step/32)%8,k=step%32/2;
+    const intro=section==='intro',first=section==='first',run=section==='run';
+    const drop=section==='drop',fade=section==='fade',out=section==='out';
+    const build=run&&bar>=4;
+    const release=run&&take>0&&bar===0;
+    const chord=drop?dropBars[bar]:out?[0,1,4,0][bar]:bar%4;
+    const [root,...pair]=palette[chord];
+    const lift=roll<=16;
+    if(lift){
+      if(k===8){breath(at,unit*6.14,true);swell(at,69,unit*6.28)}
+      if(k===8||k===10||k===11||k===12||k===13)play(snap,at,.159+(k-8)*.029,1.14);
       return;
     }
-    if((peak&&b===0||intro&&bar===4||run&&bar===0)&&k===0)air(at,.72,.31);
-    if(k===12&&turn&&!end)air(at,4*songTick,.14,true);
-    if(cut){
-      if(k===14&&!thin)glitch(at,b===7?3:4,late?.62:.91,.18);
-      return;
+    const peak=drop&&bar!==7;
+    const sparse=intro||out||release||fade&&bar>=2||build&&bar===4;
+    const open=build&&bar>=6;
+    const push=peak?1:build?(bar-3)*.21:run?.14:0;
+    if(k===0){
+      const depth=peak?.067:out?.027-.004*bar:intro?.026+.004*bar:fade?.035-.002*bar:.036;
+      bed(at,pair,depth,open&&bar===7?7:15.45,push);
+      if(drop&&bar%4===0)breath(at,1.23,false);
     }
-    if(thin){
-      if(k===0&&(!end||bar===4))hit(kick,at,.36);
-      if(k===8&&bar%2===1&&!end)hit(rim,at,.19,.78,.28);
-      if(k===14&&intro&&bar===2)glitch(at,3,.84,.13);
+    if(sparse){
+      if(k===0&&!out){
+        if(intro&&bar>=2||fade||release||build)play(kick,at,.38);
+        bass(at+.083,root,fade?7:build?5:10,false);
+      }
+      if(intro&&bar===3&&k===8)swell(at,64,1.23);
+      if(build&&k===8)swell(at,69,unit*7.7);
     }else{
-      const half=run&&bar<4&&!late||intro||end||breakBar;
-      // 先给半拍感，再把军鼓移到第二、四拍，底鼓保持切分。
-      const kickHit=k===0||k===10&&b!==1||b%4===1&&k===7||peak&&k===6&&b%2===0;
-      if(kickHit)hit(kick,at,k===0?.64:k===10?.56:.46);
-      if(half?k===8:k===4||k===12){
-        hit(snare,at,peak?.57:.5);hit(clap,at+.009,.136,1.08,.14);
-        hit(rim,at,.128,.78,-.16);
-      }
-      if(!half&&(k===7||k===15&&b%2||k===2&&b===5))hit(snare,at+.008,.085,k===7?1.21:.86,-.29);
-      if(!(k%2))hit(k%8===2&&!half?open:hat,at,k%4===2?.111:.049,k%4?.94:1.1,k%4?-.19:.22);
-      if(!half&&[3,9,13].includes(k))hit(hat,at+.007,k===3?.053:.035,1.36,.32);
-      if(peak){
-        if(k===3||k===11)hit(snare,at+.009,.098,1.49,-.27);
-        if(k===6||k===14)hit(open,at,.091,.72,.36);
-        if(k===14&&b%2===0)glitch(at,3,1.47,.107);
-        if(k===8&&b===3)glitch(at,5,.69,.175);
-      }
-    }
-    if(k===0&&!peak){
-      const gate=thin||breakBar?1.59:run&&bar>=8?.42:1.17;
-      for(const [j,n] of chords[b].entries()){
-        tone(reed,n-.053,at+j*.012,gate,thin?.036:.024,-.65,1);
-        tone(reed,n+.053,at+j*.012,gate,thin?.036:.024,.65,1);
+      const light=first&&bar<2||fade||drop&&!peak;
+      const rest=drop&&!peak&&k>=8||fade&&bar===1&&k>=12;
+      if(!rest){
+        if((peak||open)?k%4===0:k===0||k===10&&!light)
+          play(kick,at,fade?.46:k===0||peak?.645:.464);
+        if(k===4||k===12&&!light)play(snap,at,peak?.392:fade?.21:.32);
+        if(k%4===2&&!light)play(hat,at,peak?.174:k===6?.123:.085,peak?.63:.87);
+        if(peak&&k%4===3)play(hat,at,.053,1.16);
+        if(open&&k%4===0)play(hat,at,.073,1.19);
+        if(open&&k%4===2)play(snap,at,.045+.008*((bar-6)*16+k),1.14);
+        if(peak||open){
+          if(k%4===1&&!(open&&bar===7))bass(at,root,open?1.75:2.86,k===1||k===9,push);
+        }else{
+          if(k===0)bass(at+.084,root,light?6.3:4.84,build,push);
+          if(!light&&k===6)bass(at,root,2.65,false,push);
+          if(!light&&k===10)bass(at+.084,root,build?2.71:4.2,false,push);
+          if(build&&!light&&k===14)bass(at,root+12,1.42,false,push);
+        }
       }
     }
-    if(thin){
-      if(k===0&&(!end||bar<7))tone(sub,root,at,1.12,.216);
-    }else{
-      const line=lines[(b+(late?2:0))%4];
-      for(const [slot,n,len,slide=0] of line)if(slot===k){
-        const note=root+n;
-        tone(sub,note,at+.012,len*songTick,.33,0,0,slide);
-        if(peak&&k!==7||run&&bar>=4&&!breakBar&&b%2===0&&k===0)
-          bass(note+12,at+.024,len-.28,peak&&k===0,peak?slide:0,true);
-      }
-      // 酸性回句只在低音留空时出现，第二轮开头留两小节回落。
-      if((peak||run&&bar>=4&&!breakBar)&&b%2===1){
-        if(k===3||k===9&&b%4===1)bass(root+12,at,2.4,k===9,k===9?7:0);
-        if(k===6||k===13&&peak)bass(root+24,at,1.3,false,k===6?-5:0);
-      }
-    }
-    if(end&&bar>=6&&k>6)return;
-    for(const [slot,n,len] of hook[b]){
-      if(k!==slot)continue;
-      const pitch=peak&&n<69||late&&b<4&&slot<4?n+12:n;
-      const amp=thin?.103:peak?.124:.093;
-      lead(pitch,at,len*songTick+.092,amp,b%2?.18:-.19);
-      if(len>=4||peak||breakBar)tone(glass,pitch+(peak?-12.08:.08),at+.009,len*songTick+.16,peak?.097:.058,b%2?-.42:.43,1);
-      if((peak||late)&&slot===6&&b%2===0){
-        for(let j=1;j<=2;j++)tone(glass,n-12,at+songTick*j,.076,.069/j,j===1?.58:-.58);
-      }
-    }
+    let line;
+    if(run)line=verse[bar];
+    else if(drop)line=bar===3?[[2,65,2],[6,64,2],[10,62,3]]:bar===7?[]:refrain[bar%4];
+    else if(out)line=ending[bar];
+    else line=opening[bar%4];
+    const event=line.find(v=>v[0]===k);
+    if(!event)return;
+    const [,pitch,len,role]=event;
+    if(run&&role&&!full)return;
+    if(intro&&bar<2&&k>=8||first&&bar<2&&k===3||fade&&k>=9||intro&&bar===3&&k>9)return;
+    const n=drop&&bar===4&&k===0?77:pitch;
+    const level=drop?.186:out?.194-.018*bar:first?.218:intro?.213:fade?.19:.248;
+    note(at,n,len,level*(len<2?.8:1),drop);
   }
-  function answer(name,at,n){
-    const power=name==='item'||name==='boost';
-    tone(key,n,at,power?.47:.32,power?.146:.123,.23,2);
-    tone(pure,n+12,at,.131,.047,-.25,1);
-    if(name==='load'||power)hit(rim,at,.126,1.27);
-    if(power)glitch(at+songTick,2,1.44,.076);
-    if(name==='boost')bass(38,at,3.8,true,12);
-  }
-  function cue(name,now,position,n=74,target){
-    if(name==='miss'){tone(sub,38,now,.42,.22,0,0,-12);return 0}
+  function cue(name,now,position,_note,target,base=0){
     if(name==='flap'){
       const beat=Math.round(position/4)*4;
-      const tight=Math.abs(position-beat)<=.63;
-      hit(hat,now,tight?.065:.039,.63);
-      if(tight){
-        const at=now+Math.max(0,beat-position)*songTick;
-        hit(rim,at,.11,.83);
-        tone(key,beat%8?57:50,at,.21,.124,-.14);
-      }
+      const close=Math.abs(beat-position)<.63;
+      play(hat,now,close?.11:.045,1.14);
+      if(close)play(rim,now+Math.max(0,beat-position)*songTick,.09,.96);
       return 0;
     }
-    const next=Math.ceil(position-.10);
-    const tick=target!==undefined&&target>=position-.12?target:next;
-    const wait=Math.max(0,(tick-position)*songTick);
-    const at=now+wait;
-    if(name==='link'||name==='perfect'){
-      if(name==='perfect')hit(open,at,.104,.93);
-    }else if(name==='shield'){
-      hit(snare,at,.29,1.1);glitch(at+songTick,3,.76,.11);
-    }else{
-      answer(name,at,n);
+    if(name==='miss'){play(kick,now,.26,.72);return 0}
+    const tick=target==null||target<position-.15?Math.ceil(position-.10):target;
+    const wait=Math.max(0,(tick-position)*songTick),at=now+wait;
+    if(name==='shield')play(snap,at,.24,.85);
+    else if(name==='perfect')play(hat,at,.09,.77);
+    else if(name!=='link'){
+      // 错过助推会改变后续拾取时刻。只有谱面空出的音才补旋律，其余用轻敲回应。
+      const point=pickup(tick-base);
+      if(point)note(at,point[1],point[2],.248);
+      else play(rim,at,.095,1.16);
     }
     return wait;
   }
-  return {beat,cue,answer,cut,master};
+  return {beat,cue,cut,master};
 }
 
-// 独立播放的 60 小节和游戏用同一份谱。两轮主段各有 16 小节铺陈和 6 小节冲刺。
+// 32 小节，一次起伏。完整演奏版补齐谱面上由玩家触发的旋律音。
 function recordStep(score,i,at){
-  i%=60*16;
-  const bar=Math.floor(i/16);
-  if(bar<8||bar>=52){
-    score.beat(bar<8?i:i-52*16,at,bar<8?'sky':'out');
-    return;
-  }
-  const take=bar>=30?1:0;
-  const step=(i-128)%352;
-  if(step>=256){score.beat(step-256,at,'drop',take);return}
-  score.beat(step,at,'run',take,256-step);
-  const row=step>>6,k=step%64,part=relayChart[row];
-  for(const [index,[slot,n]] of part.stars.entries()){
-    if(k===slot)score.answer(index===2&&row<2?'item':'star',at,n);
-  }
-  if(part.item&&k===part.item[0])score.answer(row===2?'boost':'load',at,part.item[1]);
+  i%=1024;
+  const bar=i>>5;
+  if(bar<4)score.beat(i,at,'intro');
+  else if(bar<8)score.beat(i-128,at,'first');
+  else if(bar<16)score.beat(i-256,at,'run',0,512-i,true);
+  else if(bar<24)score.beat(i-512,at,'drop');
+  else if(bar<28)score.beat(i-768,at,'fade');
+  else score.beat(i-896,at,'out');
 }
-
 
 const soundtrack=(()=>{
   let context,score,timer,sleep,origin=0,step=0,paused=false,clock=null;
@@ -1145,8 +1121,8 @@ const soundtrack=(()=>{
     },
     drop(time){
       if(Number.isFinite(dropStep)){base=dropStep+dropSteps;take++}
-      // 留出至少一小节滚奏和调度提前量，落在下一个完整的第一拍。
-      dropStep=Math.ceil((time/songTick+18)/16)*16;
+      // 留足两拍蓄势和调度提前量，在 90 BPM 的小节第一拍落下。
+      dropStep=Math.ceil((time/songTick+18)/32)*32;
       return dropStep*songTick;
     },
     pause(on){paused=on;sync()},
@@ -1154,7 +1130,8 @@ const soundtrack=(()=>{
       if(!score||paused||video.muted)return 0;
       const now=context.currentTime,position=(now-origin)/songTick;
       if(position>=dropStep-16&&position<dropStep+dropSteps)return 0;
-      return score.cue(name,now,position,n,target);
+      const start=position>=dropStep+dropSteps?dropStep+dropSteps:base;
+      return score.cue(name,now,position,n,target,start);
     }
   };
 })();
