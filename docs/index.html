@@ -42,7 +42,14 @@
   <section id="relay" hidden>
     <canvas id="flight" tabindex="0" aria-label="电波接力"></canvas>
     <div id="hud">
-      <div><b id="distance">0000 m</b><div id="charge"><i></i><i></i><i></i></div></div>
+      <div>
+        <b id="distance">0000 m</b>
+        <div id="charge" role="progressbar" aria-label="DROP" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0">
+          <b>DROP</b>
+          <div><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <span>0/6</span>
+        </div>
+      </div>
       <div id="region"><b id="district"></b><span id="route"></span><span id="best"></span></div>
     </div>
     <div id="powers"></div>

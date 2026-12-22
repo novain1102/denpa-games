@@ -96,6 +96,7 @@ function createScore(c){
       return;
     }
     if(drop>=0&&drop<32){
+      const k=drop%16;
       if(k%4===0)drum(k===0?sub:kick,at,k===0?.41:.36);
       if(k===4||k===12)drum(snare,at,.22);
       if(k%2===0)drum(hat,at,k%4?.083:.028,k%4?.7:1.32);
@@ -213,7 +214,8 @@ const soundtrack=(()=>{
     },
     drop(){
       if(!score||video.muted)return .5;
-      dropStep=Math.ceil((step+2)/16)*16;
+      // 蓄势也要手动飞行，落在下一个一拍或三拍上，避免再等整小节。
+      dropStep=Math.ceil(step/8)*8;
       return next+(dropStep-step)*.125-context.currentTime;
     },
     pause(on){paused=on;sync()},
