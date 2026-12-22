@@ -1,7 +1,6 @@
 // 飞行坐标以塔距和屏幕高度为单位，每次过塔只保留附近两段航线。
 (()=>{
-  const cat=new Image(), horizon=createHorizon(), bg=scene.getContext('2d');
-  cat.src='cat.svg';
+  const horizon=createHorizon(), bg=scene.getContext('2d');
   const area=$('#relay'), canvas=$('#flight'), ctx=canvas.getContext('2d');
   const pause=$('#pause'), leave=$('#leave'), help=$('#relay-help');
   const meter=$('#charge'), cells=meter.querySelectorAll('i');
@@ -24,7 +23,7 @@
   let hitSize,fieldH,fieldY;
   let bird,assistAt,assistY,boost,pace;
   const capacity=3;
-  let pending,charges,dropAt,entryPace;
+  let pending,charges,dropAt,entryPace,baseStation,endStation,span;
   const build=()=>charges*capacity+energy;
   let jumpAt,pickAt,liftAt,linkAt,guardAt,beatOffset;
   const padAt=new Array(6);
@@ -91,19 +90,28 @@
   function top(n){return n===0?.55:.485+.084*Math.sin(n*2.38)+.056*Math.sin(n*.94)}
   function segment(n){
     const path=p=>mix(top(n),top(n+1),p)-.036-Math.sin(Math.PI*p)*(.053+.073*Math.cos(n*1.75));
-    const list=[.2,.465,.73].map((p,i)=>({p,y:path(p)+.027*Math.sin(n*3+i*2),i}));
-    // 乌鸦出现的航段只留星星，给玩家让出判断高度的空间。
-    const key=['magnet','shield',null,'boost','shield',null][n%6];
-    if(key)list.push({p:.33,y:clamp(path(.33)+(n<5?0:n%2?.064:-.062),.245,.72),key});
+    const row=(n-(auto&&n>=endStation?endStation:baseStation))%relayChart.length;
+    const part=relayChart[row],length=row===3?48:64;
+    // 漏掉助推或延后启动时，仍把每个应答音放在最靠近原位置的反拍。
+    const ticks=auto?length:n===station?span:boost>1?48:64;
+    const place=slot=>(4*Math.round((slot*ticks/length-2)/4)+2)/ticks;
+    const list=part.stars.map(([slot,note],i)=>{
+      const p=place(slot);
+      return {p,note,i,y:clamp(path(p)+.018*Math.sin(n*3+i*2),.24,.72)};
+    });
+    if(part.item){
+      const [slot,note,key]=part.item,p=place(slot);
+      list.push({p,note,key,y:clamp(path(p),.24,.72)});
+    }
     return list;
   }
   function resetGame(){
     mode='ready';time=station=u=stars=magnet=vy=until=energy=shield=orbit=0;
     area.classList.remove('finished');pause.hidden=false;
     distance=-1;bird=null;y=top(0)-.036;
-    dropAt=pending=null;charges=0;
+    dropAt=pending=null;charges=baseStation=0;span=64;
     jumpAt=pickAt=liftAt=linkAt=guardAt=-1;beatOffset=0;padAt.fill(-1);
-    auto=false;boost=0;pace=1;
+    auto=false;boost=0;entryPace=pace=1;
     trail=[];segments=[segment(0),segment(1)];
     pause.disabled=true;$('#notice').textContent='';
     guide(t('信号接通','Signal linked'),touch.matches?
@@ -120,32 +128,30 @@
       if(energy<capacity)say(title(pending)+' · '+t('拾星充能','Collect stars to charge'));
     }else{
       stars++;
-      if(dropAt===null&&energy<capacity){
-        energy++;
-        soundtrack.charge(build());
-      }
+      if(energy<capacity)energy++;
     }
     if(energy===capacity&&pending){
       const k=pending;
       pending=null;energy=0;charges++;
       if(k==='shield')shield=2;
       if(k==='magnet')magnet=2;
-      if(k==='boost')boost=2;
+      if(k==='boost'){boost=2;segments[1]=segment(station+1)}
       say(title(k)+' · '+(charges===3?t('继续拾星触发 DROP','Collect stars for DROP'):t(items[k][2],items[k][3])));
       cue=k==='boost'?'boost':'item';
     }
     // 启动道具的最后一颗星只奏一次重音，琴键随应答音弹出。
     const note=s.key?1:s.i;
-    const delay=soundtrack.cue(cue,note);
+    const target=Math.round(time/songTick+(s.p-u)*span);
+    const delay=soundtrack.cue(cue,s.note,target);
     padAt[station%2*3+note]=time+delay;
     if(charges===3&&energy===capacity&&dropAt===null){
-      dropAt=time+soundtrack.drop();
+      dropAt=soundtrack.drop(time);
       say('');
     }
   }
   function finish(reason){
     mode='over';endedAt=performance.now();pause.disabled=pause.hidden=true;
-    soundtrack.cue('miss');soundtrack.fly(false);$('#notice').textContent='';
+    soundtrack.fly(false);soundtrack.cue('miss');$('#notice').textContent='';
     hud();remember();
     area.classList.add('finished');
     $('#result').setAttribute('aria-label',t('接力结束','Relay over')+' · '+reason);
@@ -159,7 +165,11 @@
     linkAt=time;
     if(stars)soundtrack.cue(stars===3?'perfect':'link');
     magnet=Math.max(0,magnet-1);shield=Math.max(0,shield-1);boost=Math.max(0,boost-1);
-    station++;soundtrack.region(Math.floor(station/4)%4);u-=1;stars=0;
+    station++;u-=1;stars=0;
+    if(!auto){
+      const next=boost?48:64;
+      u*=span/next;span=next;
+    }
     segments.shift();segments.push(segment(station+1));bird=crow(station);hud();remember();
   }
   // 助推时只在仪表蓄星，速度回落后再恢复随身方块。
@@ -177,9 +187,9 @@
     return [mix(x,Math.cos(a)*size*.69,orbit),mix(z,Math.sin(a)*size*.59,orbit)];
   }
   function crow(n){
-    if(n<2||n%3!==2)return null;
+    if((n-baseStation)%4!==2)return null;
     const level=segments[0][1].y;
-    return {height:clamp(level+(n%2?.16:-.16),.21,.77),cross:n%2?.56:.42,done:false};
+    return {height:clamp(level+(n%2?.16:-.16),.21,.77),cross:.46,done:false};
   }
   function birdX(){return (anchor+(bird.cross-u)*(1.27+.36*(bird.dive||0)))*w}
   function encounter(travel){
@@ -220,14 +230,20 @@
   function step(dt){
     time+=dt;
     if(mode!=='flight')return;
-    // 只在 DROP 接管高度。六拍加速、四拍峰值、六拍滑回手动速度。
+    // 只在 DROP 接管高度。九拍加速、六拍峰值、九拍滑回手动速度。
     if(dropAt!==null){
       const elapsed=time-dropAt;
       if(!auto&&elapsed>=0){
-        auto=true;assistAt=station+u;assistY=y;entryPace=pace;
-        energy=charges=0;soundtrack.charge(0);hud();
+        assistAt=station+u+(dt-elapsed)/(span*songTick);
+        auto=true;assistY=y;entryPace=pace;
+        endStation=Math.round(assistAt+3.8);
+        energy=charges=0;hud();
       }else if(elapsed>=dropSeconds){
+        dt=elapsed-dropSeconds;
         auto=false;dropAt=null;pace=1;vy=-.19;
+        station=baseStation=endStation;u=stars=0;span=64;bird=null;
+        y=top(station)-.036;linkAt=time;
+        segments=[segment(station),segment(station+1)];
         say(t('接手飞行 · 轻点上浮','Your turn · Tap to climb'));hud();
       }else if(auto&&Math.floor(elapsed*3)!==Math.floor((elapsed-dt)*3))hud();
       if(auto){
@@ -239,17 +255,25 @@
     orbit=less.matches?goal:mix(orbit,goal,dt*9);
 
     if(until&&time>=until){$('#notice').textContent='';until=0}
-    // 120 BPM，起步十拍一段，每四段减半拍，最低六拍。
+    // 拾取点跟随乐句，助推把下一段从四小节压成三小节。积分归一化，让冲刺正好落在电塔上。
     if(!auto)pace=mix(pace,boost?1.56:1,dt*5);
-    const travel=Math.max(3,5-Math.floor(station/4)*.25)/pace;
-    u+=dt/travel;
+    const areaTotal=1.5*(entryPace+1)+5*3.45;
+    const travel=auto?areaTotal/(endStation-assistAt)/pace:span*songTick;
     if(auto){
+      // 直接按时间取速度曲线的积分，低帧率也不会在交还控制时退回半步。
+      const t=time-dropAt;
+      const rampArea=x=>x**3/9-x**4/54;
+      const area=t<3?entryPace*t+(3.45-entryPace)*rampArea(t):
+        t<5?1.5*(entryPace+3.45)+(t-3)*3.45:
+        areaTotal-(8-t)-2.45*rampArea(8-t);
+      u=assistAt-station+(endStation-assistAt)*area/areaTotal;
       const path=segments[0];
       const i=path.findIndex(s=>!s.key&&s.p>u);
       const a=i===0?{p:0,y:top(station)-.036}:path[i===-1?2:i-1],b=i===-1?{p:1,y:top(station+1)-.036}:path[i];
       y=mix(a.y,b.y,(u-a.p)/(b.p-a.p));vy=0;
       y=mix(assistY,y,clamp((station+u-assistAt)/.085,0,1));
     }else{
+      u+=dt/travel;
       vy+=dt*(time-liftAt<.25?.90:.60);y+=vy*dt;
       if(y<.155){y=.155;vy=Math.max(0,vy)}
       if(y>.84){y=.84;finish(t('坠落','Fell'));return}
@@ -262,17 +286,18 @@
     }
     for(const s of segments[0]){
       if(s.hit||(s.key&&!slotOpen()))continue;
-      const dx=(s.p-u)*spacing,dy=s.y-y;
+      const dx=(s.p-u)*travel,dy=s.y-y;
+      const windowSec=auto?Math.min(.145,travel*size*.38/(w*spacing)):.145;
       const radius=magnet&&!s.key?2.5:1;
-      if(Math.hypot(dx/Math.max(.036,21/w),dy/Math.max(s.key?.071:.078,24/h)/radius)>1)continue;
+      if(Math.hypot(dx/windowSec,dy/Math.max(.091,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾取弹高约 50%，仍在半拍后到顶。连吃和靠近顶边只做形变，保留手动起跳。
+      // 拾取弹高约 50%，约 250 毫秒到顶。连吃和靠近顶边只做形变，保留手动起跳。
       pickAt=time;
       if(!auto&&y>.185&&vy>-.15&&time-liftAt>=.375){
         vy=-.225;liftAt=time;
       }
-      collect(s);
+      if(dropAt===null)collect(s);
       hud();
     }
     if(u>=1)arrive();
@@ -317,6 +342,10 @@
   }
   function drawItem(s,n,r){
     const x=sx(n+s.p),z=sy(s.y);
+    // 只让即将接触的那颗星提前呼吸一次，给视线留出落点。
+    if(mode==='flight'&&!auto&&!less.matches&&!s.hit&&n===station){
+      r*=1+.17*pulse(.55-(s.p-u)*span*songTick,.5);
+    }
     if(s.hit){
       const f=(time-s.hit)/.32;
       if(!less.matches&&f<1){
@@ -392,15 +421,13 @@
   function drive(x,z){
     ctx.save();ctx.translate(x,z);ctx.shadowBlur=0;
     // 幻影紧贴猫身，喷流只在助推段出现。
-    if(pace>1.05&&cat.naturalWidth){
+    if(pace>1.05){
       const rush=thrust();
       for(let i=Math.ceil(rush*3);i>0;i--){
         const past=trail[trail.length-1-4*i];
         if(past===undefined)continue;
         ctx.save();ctx.globalAlpha=rush*(.28-.064*i);
-        ctx.translate(-size*.32*i,(past-y)*fieldH);
-        ctx.transform(1,0,-.27*rush,1,0,0);
-        ctx.drawImage(cat,-size/2,-size/2,size,size);ctx.restore();
+        drawCat(-size*.32*i,(past-y)*fieldH,true);ctx.restore();
       }
     }
     if(shield&&!auto&&(boost||pace>1.05)){
@@ -419,7 +446,7 @@
       ring(0,0,size*(.52+wait*.48),.68*(1-wait));
     }
     if(auto){
-      const beat=(time-dropAt)%1;
+      const beat=(time-dropAt)/(8*songTick)%1;
       ring(0,0,size*(.51+beat*.39),.46*(1-beat)**2);
     }else if(boost){
       // 两束喷流和幻影共用航迹，中心留空。
@@ -442,53 +469,57 @@
   // 猫脸沿用主稿的 192 格画板。旋钮只转刻度，六键的行程只改变画面，不动碰撞区。
   const face=new Path2D('M-68 -61L-35 -40H35L68 -61V8H-68Z');
   const dial=new Path2D('M9.776 -2A10 9.5 0 1 0 9.776 2h-8v-4Z');
+  // 从右往左排键，旋钮仍然朝向航线。
+  const keyX=i=>52-i*24;
+  function dials(gaze,open){
+    for(const dx of [-30,30]){
+      ctx.save();ctx.translate(dx,-17);ctx.scale(1,open);
+      ctx.rotate(gaze);ctx.fill(dial);ctx.restore();
+    }
+  }
   function pulse(age,length){
     if(age<0||age>=length)return 0;
     const p=age/length;
     return Math.sin(Math.PI*Math.sqrt(p))*(1-p);
   }
-  function drawCat(x,z){
-    if(less.matches||mode!=='flight'){
-      if(cat.naturalWidth)ctx.drawImage(cat,x-size/2,z-size/2,size,size);
-      return;
-    }
-    const age=time-jumpAt,hop=pulse(age,.38),land=pulse(time-linkAt,.32);
-    const hit=time-pickAt,snap=pulse(hit,.105),lift=pulse(hit-.065,.32);
-    const block=pulse(time-guardAt,.29);
+  function drawCat(x,z,echo=false){
+    const live=!less.matches&&mode==='flight';
+    const react=(at,length)=>live?pulse(time-at,length):0;
+    const age=live?time-jumpAt:-1,hop=pulse(age,.38),land=react(linkAt,.32);
+    const snap=react(pickAt,.105),lift=react(pickAt+.065,.32);
+    const block=react(guardAt,.29);
     const charge=dropAt!==null&&!auto?1:0;
-    const run=thrust();
+    const run=live?thrust():0;
     const clock=dropAt!==null&&time>=dropAt?time-dropAt:time+beatOffset;
-    const kick=pulse(clock%.5,.29);
-    const pitch=auto?0:clamp(vy*.25,-.09,.13);
-    const tilt=9+run*(14+3*kick)-charge*5;
+    const beat=4*songTick,kick=live?pulse(clock%beat,.75*beat):0;
+    const tilt=(9+run*(14+3*kick)-charge*5)*Math.PI/180;
+    // 俯冲时也保留至少三度左倾。
+    const pitch=auto||!live?0:clamp(vy*.25,-.09,Math.min(.13,tilt-Math.PI/60));
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
     ctx.translate(x,z);ctx.scale(size/192,size/192);
     ctx.rotate(pitch-.095*hop-.08*block-.076*lift);
-    ctx.transform(1,0,-Math.tan(tilt*Math.PI/180),1,-1,6.5);
+    ctx.transform(1,0,Math.tan(tilt),1,1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
     const press=charge*.12+.13*land+.045*run*kick+.18*snap-.15*lift;
     ctx.scale(1+press*.52,1-press+.072*hop);
-    ctx.shadowBlur=4;ctx.fillStyle='#fff';ctx.fill(face);ctx.shadowBlur=0;
+    ctx.shadowBlur=echo?0:4;ctx.fillStyle='#fff';ctx.fill(face);ctx.shadowBlur=0;
     ctx.fillStyle='#101010';
-    for(const dx of [-30,30]){
-      ctx.save();ctx.translate(dx,-17);
-      ctx.scale(1,Math.max(.18,1-.32*run-.42*charge-.92*block));
-      ctx.rotate(gaze);ctx.fill(dial);ctx.restore();
-    }
+    dials(gaze,Math.max(.18,1-.32*run-.42*charge-.92*block));
     ctx.fillRect(-6.68,-13-3*hop+3*charge-2*land,14,5);
     // 每拍轮到一组三键。起跳时前组先弹出，后组晚一点回应，拾星则单独触发对应键。
-    ctx.fillStyle='#fff';ctx.shadowBlur=3;
+    ctx.fillStyle='#fff';ctx.shadowBlur=echo?0:3;
+    const opacity=ctx.globalAlpha;
     for(let i=0;i<6;i++){
-      const beat=(clock+1-(i>=3?.5:0)-(i%3)*.125)%1;
-      const note=pulse(beat,.23),star=pulse(time-padAt[i],.35);
+      const phase=(clock+2*beat-(i>=3?beat:0)-(i%3)*songTick)%(2*beat);
+      const note=live?pulse(phase,2*songTick):0,star=react(padAt[i],.35);
       const lag=age-i*.033;
       const jump=25*pulse(lag-.024,.29)-14*pulse(lag,.09);
       const base=i%3?20:32;
       const height=base*(1-.33*charge-.27*land)+jump+28*star+17*lift-15*snap+
         (10+run*8+(auto?4:0))*note+run*kick*6;
-      ctx.globalAlpha=1-.45*star-.26*note;
-      ctx.fillRect(-68+i*24,16,16,clamp(height,10,55));
+      ctx.globalAlpha=opacity*(1-.45*star-.26*note);
+      ctx.fillRect(keyX(i),16,16,clamp(height,10,55));
     }
     ctx.restore();
   }
@@ -514,12 +545,12 @@
     }
     ctx.scale(scale,scale);
     ctx.translate(0,-48-Math.exp(-t*9)*t*340);
-    ctx.transform(1,0,-.158,1,5,0);
+    ctx.transform(1,0,.158,1,-5,0);
     ctx.fillStyle='white';ctx.shadowColor='#000a';ctx.shadowBlur=6;
     ctx.save();ctx.translate(0,2*breath);ctx.fill(face);ctx.restore();ctx.shadowBlur=0;
-    for(let i=0;i<6;i++)ctx.fillRect(-68+24*i,16+2*breath,16,(i%3?20:32)-2*breath);
+    for(let i=0;i<6;i++)ctx.fillRect(keyX(i),16+2*breath,16,(i%3?20:32)-2*breath);
     ctx.fillStyle='#101010';
-    for(const x of [-30,30])ctx.fillRect(x-10,-19+2*breath,20,5);
+    ctx.save();ctx.translate(0,2*breath);dials(0,.32);ctx.restore();
     ctx.fillRect(-7,-12+breath,14,5);
     ctx.restore();
   }
@@ -530,10 +561,6 @@
     horizon.draw(bg,station+u,time,less.matches);
     ctx.clearRect(0,0,w,h);
     if(ending&&(less.matches||age>=.24)){perch(age);return}
-    if(!paused&&mode==='flight'){
-      const musicTime=soundtrack.position();
-      if(musicTime!==null)beatOffset=musicTime-time;
-    }
     const x=anchor*w,z=sy(y)+(mode==='ready'&&!less.matches?Math.sin(time*3)*3:0);
     const r=clamp(hitSize*.193,8.4,13);
     ctx.save();ctx.lineWidth=1.3;
@@ -555,7 +582,7 @@
       for(const s of list)if(!s.key)ctx.lineTo(sx(n+s.p),sy(s.y));
       const a=sx(n+1),b=sy(top(n+1));
       ctx.lineTo(a,b);ctx.stroke();ctx.setLineDash([]);
-      const phase=less.matches?.31:(time*.81)%1;
+      const phase=less.matches?.31:(time/(16*songTick))%1;
       ring(a,b,r*1.08,.95);ring(a,b,r*(1.16+phase*2.12),.85*(1-phase));
       for(const s of list)drawItem(s,n,r);
     }
@@ -593,10 +620,16 @@
     if(mode==='over'&&now-endedAt>450&&now-last<40){
       frameId=requestAnimationFrame(loop);return;
     }
-    let dt=clamp((now-last)/1000,0,.065);last=now;
+    let dt=clamp((now-last)/1000,0,.15);last=now;
+    const audioTime=mode==='flight'?soundtrack.position():null;
+    if(audioTime!==null){
+      const drift=audioTime-time-dt;
+      dt=Math.max(0,dt+(Math.abs(drift)>.12?drift:clamp(drift*.12,-.002,.002)));
+    }
     while(dt>0){
       const slice=Math.min(dt,1/90);step(slice);dt-=slice;
     }
+    beatOffset=audioTime===null?0:audioTime-time;
     draw();
     if(less.matches&&mode!=='flight')return;
     frameId=requestAnimationFrame(loop);
@@ -637,7 +670,7 @@
       resetGame();
     }
     if(mode==='ready'){
-      mode='flight';soundtrack.fly(true);guide();pause.disabled=false;resume();
+      mode='flight';time=0;soundtrack.fly(()=>time);guide();pause.disabled=false;resume();
     }
     if(auto)return;
     vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
@@ -653,7 +686,6 @@
   pause.onclick=()=>{togglePause();canvas.focus({preventScroll:true})};
   volume.addEventListener('click',()=>{
     if(mode!=='off')canvas.focus({preventScroll:true});
-    if(mode==='flight'&&dropAt!==null&&!video.muted)soundtrack.syncDrop(time-dropAt);
   });
   canvas.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();canvas.focus({preventScroll:true});input()}};
   document.addEventListener('keydown',e=>{
@@ -667,5 +699,4 @@
   window.addEventListener('resize',()=>{if(mode!=='off'){fit();draw()}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='flight'&&!paused)togglePause()});
   less.addEventListener('change',()=>{if(mode==='ready'||mode==='over')resume()});
-  cat.onload=()=>{if(mode==='ready')draw()};
 })();
