@@ -1,5 +1,11 @@
 // 《月下接力》· 120 BPM。D、A、E 来自四秒标志音，同一套音色贯穿首页与飞行。
 const dropSteps=64,dropSeconds=dropSteps*.125;
+// 主时钟每格是一个十六分音符。点击占正拍，拾取优先接在「&」，错过则用下一格弱位。
+function replyStep(position){
+  const beat=Math.floor((position+.08)/4)*4;
+  if(position<=beat+2.08)return beat+2;
+  return position<=beat+3.08?beat+3:beat+5;
+}
 function createScore(c){
   const master=c.createGain(),music=c.createGain(),space=c.createConvolver();
   master.gain.value=.8;master.connect(c.destination);
@@ -167,25 +173,53 @@ function createScore(c){
     const pitch=phrases[phrase][k/2];
     if(!pitch)return;
     const held=!phrases[phrase][k/2+1];
-    const velocity=(running?.097:.128)*(k%4?.78:1);
+    // 飞行时把反拍的高音区让给拾取回应。
+    const velocity=running?(k%4?.035:.08):.128*(k%4?.78:1);
     voice(pluck,pitch,at,held?1.42:.77,velocity,k%8?-.12:.12,.008);
-    if(level>=3&&held){
+    if(level>=3&&held&&(!running||k%4===0)){
       voice(pure,pitch+.042,at,1.1,.049,.27,.034);
       if(zone!==2)voice(pure,pitch+12,at,.81,.017,-.33);
     }
   }
-  // 起跳给一个极短的触感。拾取只点亮当前和弦，避免额外的旋律抢拍。
-  function cue(name,at,i,index=0){
-    const ch=chords[Math.floor(i/16)%8];
-    if(name==='flap')drum(hat,at,.032,.47);
-    if(name==='load')drum(rim,at,.102,.81);
-    if(name==='star')voice(pure,ch[2+index]+12,at,.24,.078,(index-1)*.24,.004);
-    if(name==='item'){drum(rim,at,.12);drum(rim,at+.125,.074,1.49)}
-    if(name==='boost')acid(at,ch[0]+12,true,12);
+  const key=wave(1,.33,.15,.04,.09,.02);
+  let lastTap=-1,lastReply=-1;
+  function cue(name,now,position,index=0){
+    const beat=Math.round(position/4)*4;
+    const pickup=['star','load','item','boost'].includes(name);
+    const tick=pickup?replyStep(position):Math.ceil(position-.08);
+    const delay=Math.max(0,(tick-position)*.125),at=now+delay;
+    const ch=chords[Math.floor(Math.max(0,tick)/16)%8];
+    if(name==='flap'){
+      // 晚按超过 10 ms 就把音头落在下一个十六分格。若该格已有拾取，保留触键声即可。
+      const tight=Math.abs(position-beat)<=.48&&lastTap!==beat&&tick!==lastReply;
+      if(!tight){drum(hat,now,.038,.49);return 0}
+      lastTap=beat;
+      if(delay>.035)drum(hat,now,.024,.49);
+      drum(hat,at,.068,.63);
+      // 一、三拍落在根音，二、四拍换和弦内音。跳跃侧重短促的低音与闭镲。
+      const pitch=beat%8?ch[2]:ch[0]+(ch[0]<36?24:12);
+      drum(rim,at,.084,440*2**((pitch+24-69)/12)/510);
+      voice(key,pitch,at,.31,.175,-.12,.003);
+      voice(pure,pitch+12,at,.14,.083,-.12,.002);
+      return delay;
+    }
+    if(pickup){
+      if(tick===lastReply)return delay;
+      lastReply=tick;
+      // 触碰时保留轻微键噪，随后在目标拍的和弦上奏出明亮的应答。
+      if(delay>.055)drum(rim,now,.022,1.75);
+      const power=name==='boost'||name==='item';
+      const pitch=ch[2+index]+12;
+      voice(key,pitch,at,power?.49:.34,power?.145:.117,.16,.003);
+      voice(pure,pitch+12,at,.16,power?.058:.036,.22,.002);
+      if(name==='load'||power)drum(rim,at,.088,1.24);
+      if(name==='boost')acid(at,ch[0]+12,true,12);
+      return delay;
+    }
     if(name==='link'||name==='perfect')drum(sub,at,.21,2**((ch[0]-33)/12));
     if(name==='perfect')drum(hat,at+.125,.05,.64);
     if(name==='shield'){drum(snare,at,.29);drum(snare,at+.125,.078,1.21)}
-    if(name==='miss')voice(bass,ch[0]+12,at,.32,.118,0,.008,true,-12);
+    if(name==='miss')voice(bass,ch[0]+12,now,.32,.118,0,.008,true,-12);
   }
 
   return {beat,cue,master};
@@ -254,12 +288,11 @@ const soundtrack=(()=>{
     pause(on){paused=on;sync()},
     region(n){region=n},
     cue(name,index){
-      if(!score||paused||video.muted||name!=='miss'&&step>=dropStep-8&&step<dropStep+dropSteps)return;
+      if(!score||paused||video.muted)return 0;
       const now=context.currentTime;
-      const grid=next-Math.floor((next-now)/.0625)*.0625;
-      const at=name==='flap'||grid-now>.04?now:grid;
-      const tick=Math.max(0,step-Math.ceil((next-at)/.125));
-      score.cue(name,at,tick,index);
+      const position=step-(next-now)/.125;
+      if(name!=='miss'&&position>=dropStep-8&&position<dropStep+dropSteps)return 0;
+      return score.cue(name,now,position,index);
     }
   };
 })();

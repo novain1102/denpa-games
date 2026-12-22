@@ -26,7 +26,7 @@
   const capacity=3;
   let pending,charges,dropAt,entryPace;
   const build=()=>charges*capacity+energy;
-  let jumpAt,linkAt,guardAt,beatOffset;
+  let jumpAt,pickAt,liftAt,linkAt,guardAt,beatOffset;
   const padAt=new Array(6);
   function fit(){
     w=canvas.clientWidth;h=canvas.clientHeight;
@@ -102,7 +102,7 @@
     area.classList.remove('finished');pause.hidden=false;
     distance=-1;bird=null;y=top(0)-.036;
     dropAt=pending=null;charges=0;
-    jumpAt=linkAt=guardAt=-1;beatOffset=0;padAt.fill(-1);
+    jumpAt=pickAt=liftAt=linkAt=guardAt=-1;beatOffset=0;padAt.fill(-1);
     auto=false;boost=0;pace=1;
     trail=[];segments=[segment(0),segment(1)];
     pause.disabled=true;$('#notice').textContent='';
@@ -114,34 +114,34 @@
   // 前三组三星各启动一件道具，最后一组直接给 DROP。满格未拾到道具时保留能量。
   function slotOpen(){return !pending&&charges<3&&dropAt===null}
   function collect(s){
+    let cue=s.key?'load':'star';
     if(s.key){
       pending=s.key;
-      if(energy<capacity){
-        say(title(pending)+' · '+t('拾星充能','Collect stars to charge'));
-        soundtrack.cue('load');
-      }
+      if(energy<capacity)say(title(pending)+' · '+t('拾星充能','Collect stars to charge'));
     }else{
-      padAt[station%2*3+s.i]=time;
       stars++;
-      soundtrack.cue('star',s.i);
-      if(dropAt!==null||energy===capacity)return;
-      energy++;
-      soundtrack.charge(build());
+      if(dropAt===null&&energy<capacity){
+        energy++;
+        soundtrack.charge(build());
+      }
     }
-    if(energy!==capacity)return;
-    if(charges===3){
+    if(energy===capacity&&pending){
+      const k=pending;
+      pending=null;energy=0;charges++;
+      if(k==='shield')shield=2;
+      if(k==='magnet')magnet=2;
+      if(k==='boost')boost=2;
+      say(title(k)+' · '+(charges===3?t('继续拾星触发 DROP','Collect stars for DROP'):t(items[k][2],items[k][3])));
+      cue=k==='boost'?'boost':'item';
+    }
+    // 启动道具的最后一颗星只奏一次重音，琴键随应答音弹出。
+    const note=s.key?1:s.i;
+    const delay=soundtrack.cue(cue,note);
+    padAt[station%2*3+note]=time+delay;
+    if(charges===3&&energy===capacity&&dropAt===null){
       dropAt=time+soundtrack.drop();
       say('');
-      return;
     }
-    if(!pending)return;
-    const k=pending;
-    pending=null;energy=0;charges++;
-    const msg=title(k)+' · '+(charges===3?t('继续拾星触发 DROP','Collect stars for DROP'):t(items[k][2],items[k][3]));
-    if(k==='shield')shield=2;
-    if(k==='magnet')magnet=2;
-    if(k==='boost')boost=2;
-    say(msg);soundtrack.cue(k==='boost'?'boost':'item');
   }
   function finish(reason){
     mode='over';endedAt=performance.now();pause.disabled=pause.hidden=true;
@@ -250,7 +250,7 @@
       y=mix(a.y,b.y,(u-a.p)/(b.p-a.p));vy=0;
       y=mix(assistY,y,clamp((station+u-assistAt)/.085,0,1));
     }else{
-      vy+=dt*.60;y+=vy*dt;
+      vy+=dt*(time-liftAt<.25?.90:.60);y+=vy*dt;
       if(y<.155){y=.155;vy=Math.max(0,vy)}
       if(y>.84){y=.84;finish(t('坠落','Fell'));return}
     }
@@ -267,9 +267,11 @@
       if(Math.hypot(dx/Math.max(.036,21/w),dy/Math.max(s.key?.071:.078,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾取只借一次小跳，保留更强的手动起跳，连吃时不叠加速度。
-      jumpAt=time;
-      if(!auto)vy=Math.min(vy,-.15);
+      // 拾取弹高约 50%，仍在半拍后到顶。连吃和靠近顶边只做形变，保留手动起跳。
+      pickAt=time;
+      if(!auto&&y>.185&&vy>-.15&&time-liftAt>=.375){
+        vy=-.225;liftAt=time;
+      }
       collect(s);
       hud();
     }
@@ -451,6 +453,7 @@
       return;
     }
     const age=time-jumpAt,hop=pulse(age,.38),land=pulse(time-linkAt,.32);
+    const hit=time-pickAt,snap=pulse(hit,.105),lift=pulse(hit-.065,.32);
     const block=pulse(time-guardAt,.29);
     const charge=dropAt!==null&&!auto?1:0;
     const run=thrust();
@@ -458,13 +461,13 @@
     const kick=pulse(clock%.5,.29);
     const pitch=auto?0:clamp(vy*.25,-.09,.13);
     const tilt=9+run*(14+3*kick)-charge*5;
-    const gaze=-.88*pulse(age-.045,.39)-.42*land;
+    const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
     ctx.translate(x,z);ctx.scale(size/192,size/192);
-    ctx.rotate(pitch-.095*hop-.08*block);
+    ctx.rotate(pitch-.095*hop-.08*block-.076*lift);
     ctx.transform(1,0,-Math.tan(tilt*Math.PI/180),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
-    const press=charge*.12+.13*land+.045*run*kick;
+    const press=charge*.12+.13*land+.045*run*kick+.18*snap-.15*lift;
     ctx.scale(1+press*.52,1-press+.072*hop);
     ctx.shadowBlur=4;ctx.fillStyle='#fff';ctx.fill(face);ctx.shadowBlur=0;
     ctx.fillStyle='#101010';
@@ -482,8 +485,8 @@
       const lag=age-i*.033;
       const jump=25*pulse(lag-.024,.29)-14*pulse(lag,.09);
       const base=i%3?20:32;
-      const height=base*(1-.33*charge-.27*land)+jump+19*star+
-        (7+run*11+(auto?4:0))*note+run*kick*6;
+      const height=base*(1-.33*charge-.27*land)+jump+28*star+17*lift-15*snap+
+        (10+run*8+(auto?4:0))*note+run*kick*6;
       ctx.globalAlpha=1-.45*star-.26*note;
       ctx.fillRect(-68+i*24,16,16,clamp(height,10,55));
     }
@@ -637,7 +640,7 @@
       mode='flight';soundtrack.fly(true);guide();pause.disabled=false;resume();
     }
     if(auto)return;
-    vy=-.30;jumpAt=time;soundtrack.cue('flap');
+    vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
   }
   let sent=0;
   video.addEventListener('ended',()=>{
