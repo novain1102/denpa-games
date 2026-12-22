@@ -146,9 +146,9 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 #distance {font-size:clamp(28px,5.6vh,58px);line-height:1;letter-spacing:.025em}
 #charge {display:flex;align-items:center;gap:.65em;margin-top:.65em;font-size:clamp(12px,1.65vh,17px);line-height:1}
 #charge b {letter-spacing:.065em}
-#charge>div {display:flex;gap:3px}
-#charge i {width:1.12em;height:.8em;background:#262626;border:1px solid #888}
-#charge i:nth-child(4) {margin-left:2px}
+#charge>div {display:flex;gap:2px}
+#charge i {width:.69em;height:.8em;background:#262626;border:1px solid #888}
+#charge i:nth-child(3n+4) {margin-left:.33em}
 #charge i.on {background:white;border-color:white}
 #charge span {color:#dfdfdf;letter-spacing:.04em}
 #charge.ready b {background:white;color:#101010;text-shadow:none;box-shadow:0 0 0 3px white}
@@ -166,6 +166,8 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
   background:#0b0b0beb;transform:var(--slant);padding:6px 12px;letter-spacing:.06em;
 }
 #powers b {display:flex;align-items:center;gap:8px;border:1px solid #ffffff73}
+#powers .loading {border-style:dashed}
+#powers .loading small {color:white;letter-spacing:.09em}
 #powers small {padding-left:.5em;border-left:1px solid #666;color:#ddd;font-size:.88em}
 #relay svg {width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:2.6}
 #notice:not(:empty) {margin:auto;top:17%;width:max-content;max-width:86vw;text-align:center;text-wrap:balance;font-size:clamp(14px,2vh,20px);font-weight:600}
@@ -204,7 +206,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 }
 @media(max-width:880px),(max-height:540px){
  #charge {font-size:11px;gap:6px;margin-top:9px}
- #charge i {width:clamp(9px,2.8vw,13px);height:9px}
+ #charge i {width:clamp(5px,1.58vw,8px);height:9px}
  #pause,#leave {min-width:44px}
  #guide {top:66%;gap:5px}
  #guide span {max-width:82vw}
@@ -215,7 +217,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 }
 @media(max-width:370px) {
  #charge {font-size:10px;gap:5px}
- #charge>div {gap:2px}
+ #charge>div {gap:1px}
 }
 @media(max-width:300px) {
  #charge span {display:none}

@@ -1,4 +1,5 @@
 // 《月下接力》· 120 BPM。D、A、E 来自四秒标志音，同一套音色贯穿首页与飞行。
+const dropSteps=64,dropSeconds=dropSteps*.125;
 function createScore(c){
   const master=c.createGain(),music=c.createGain(),space=c.createConvolver();
   master.gain.value=.8;master.connect(c.destination);
@@ -37,6 +38,16 @@ function createScore(c){
     return body*Math.exp(-26*t)+.56*wire*Math.exp(-15*t);
   });
   const rim=sample(.09,t=>(Math.sin(tau*510*t)+.44*Math.sin(tau*1690*t))*Math.exp(-75*t));
+  // 最后两拍让噪声由暗转亮，切出十六分休止，给第一下底鼓留白。
+  const lift=sample(.875,t=>noise()*t);
+  function rise(at){
+    const src=c.createBufferSource(),filter=c.createBiquadFilter(),amp=c.createGain();
+    src.buffer=lift;filter.type='bandpass';filter.Q.value=2;
+    filter.frequency.setValueAtTime(480,at);
+    filter.frequency.exponentialRampToValueAtTime(7400,at+.875);
+    amp.gain.value=.23;
+    src.connect(filter).connect(amp).connect(music);src.start(at);
+  }
   function acid(at,pitch,accent,slide=0){
     const osc=c.createOscillator(),filter=c.createBiquadFilter(),amp=c.createGain();
     const hz=440*2**((pitch-69)/12);
@@ -87,22 +98,39 @@ function createScore(c){
     [67,71,74,0,0,71,69,0],[64,0,69,0,0,0,0,0]
   ];
   let running=false,zone=0;
-  function beat(i,at,flying,region,drop=-100){
+  function beat(i,at,flying,region,drop=-100,build=0){
     const n=Math.floor(i/16),k=i%16,ch=chords[n%8],phrase=n%16;
     // 过塔不重启时钟，游戏与首页只在小节线上交接配器。
     if(k===0){running=flying;zone=running?region:0}
     if(drop>=-8&&drop<0){
-      if(drop<-2&&drop%2===0||drop>=-2)drum(snare,at,.08+(drop+8)*.019,1.05+drop*.033);
+      if(drop===-8)rise(at);
+      if(drop===-1)return;
+      const pitch=1.45+drop*.08;
+      drum(snare,at,.19+drop*.013,pitch);
+      if(drop>=-4)drum(snare,at+.0625,.114,pitch+.04);
       return;
     }
-    if(drop>=0&&drop<32){
-      const k=drop%16;
-      if(k%4===0)drum(k===0?sub:kick,at,k===0?.41:.36);
-      if(k===4||k===12)drum(snare,at,.22);
+    if(drop>=0&&drop<dropSteps){
+      const k=drop%16,peak=drop>=24&&drop<40,tail=drop>=48;
+      const root=ch[0],vel=peak?1.14:tail?.86:1;
+      if(k%4===0)drum(k===0?sub:kick,at,(k===0?.46:.36)*vel,k===0?2**((root-33)/12):1);
+      if(k===4||k===12)drum(snare,at,.22*vel);
       if(k%2===0)drum(hat,at,k%4?.083:.028,k%4?.7:1.32);
-      if([0,3,6,8,10,14].includes(k))acid(at,ch[0]+(k===8?24:12),k===0||k===10,k===6?12:k===8?-12:0);
-      if(k===2||k===6||k===10)voice(pluck,[62,69,76][(k-2)/4],at,.66,.104);
+      if(peak&&k%4===3)drum(hat,at,.052,1.45);
+      if([0,3,6,8,10,14].includes(k)&&(!tail||k<10))acid(at,root+(k===8?24:12),k===0||k===10,k===6?12:k===8?-12:0);
+      if(k===2||k===6||k===10){
+        const pitch=(tail?[76,69,62]:[62,69,76])[(k-2)/4];
+        voice(pluck,pitch,at,tail?1.12:.66,.104*vel);
+        if(peak)voice(pure,pitch+12,at+.125,.38,.065,k===6?.45:-.45);
+      }
       return;
+    }
+    // 让拾星改变同一条节拍里的细分与音高，不另起一条循环。
+    if(flying&&build>=3){
+      if(k%4===3)drum(hat,at,.012+.002*build,1+build*.045);
+      if(build>=6&&k%4===2)drum(snare,at,.046+(build-6)*.008,.69+.032*build);
+      if(build>=9&&k%2===1)drum(snare,at,.035+(build-9)*.014,.83+.031*build);
+      if(build>=9&&k%4===0)voice(pure,[74,76,78,81][k/4],at,.43,.04,0,.06,false,2);
     }
     const intro=n<2&&!running;
     const level=running?Math.min(4,2+Math.floor(n/2)):n<8?Math.floor(n/2):[3,4,3,2][Math.floor((n-8)/4)%4];
@@ -127,7 +155,7 @@ function createScore(c){
     if(k%4===0&&(level>=2||k%8===0))drum(kick,at,[0,.156,.234,.275,.32][level]);
     if(k===4||k===12)drum(clap,at+.006,.033*level+.021,1.08);
     if(k%4===2)drum(hat,at,.011*level+.008,zone===2?1.32:.96);
-    if(level>=3&&[3,11].includes(k))drum(hat,at+.012,.018,1.55);
+    if(level>=3&&build<3&&[3,11].includes(k))drum(hat,at+.012,.018,1.55);
     if(level>=2&&k%4===2){
       const octave=(k===14&&n%2===1)||(zone===1&&k===10);
       voice(bass,ch[0]+(octave?12:0),at,.43,.127,0,.012);
@@ -150,6 +178,7 @@ function createScore(c){
   function cue(name,at,i,index=0){
     const ch=chords[Math.floor(i/16)%8];
     if(name==='flap')drum(hat,at,.032,.47);
+    if(name==='load')drum(rim,at,.102,.81);
     if(name==='star')voice(pure,ch[2+index]+12,at,.24,.078,(index-1)*.24,.004);
     if(name==='item'){drum(rim,at,.12);drum(rim,at+.125,.074,1.49)}
     if(name==='boost')acid(at,ch[0]+12,true,12);
@@ -164,11 +193,11 @@ function createScore(c){
 
 const soundtrack=(()=>{
   let context,score,timer,sleep,step=0,next=0,flying=false,region=0,paused=false;
-  let dropStep=Infinity;
+  let dropStep=Infinity,build=0;
   function schedule(){
     if(next<context.currentTime)next=context.currentTime;
     while(next<context.currentTime+.13){
-      score.beat(step,next,flying,region,step-dropStep);step++;next+=.125;
+      score.beat(step,next,flying,region,step-dropStep,build);step++;next+=.125;
     }
   }
   function sync(){
@@ -209,19 +238,23 @@ const soundtrack=(()=>{
     },
     fly(on){
       if(on&&!flying)region=0;
-      if(!on)dropStep=Infinity;
+      if(!on){dropStep=Infinity;build=0}
       flying=on;paused=false;sync();
     },
+    charge(n){build=n},
+    syncDrop(elapsed){
+      if(score)dropStep=step-Math.round((elapsed+next-context.currentTime)/.125);
+    },
     drop(){
-      if(!score||video.muted)return .5;
-      // 蓄势也要手动飞行，落在下一个一拍或三拍上，避免再等整小节。
-      dropStep=Math.ceil(step/8)*8;
+      if(!score||video.muted)return 1;
+      // 留足两拍军鼓滚奏，再落在第一拍或第三拍。
+      dropStep=Math.ceil(step/8)*8+8;
       return next+(dropStep-step)*.125-context.currentTime;
     },
     pause(on){paused=on;sync()},
     region(n){region=n},
     cue(name,index){
-      if(!score||paused||video.muted||step>=dropStep&&step<dropStep+32)return;
+      if(!score||paused||video.muted||name!=='miss'&&step>=dropStep-8&&step<dropStep+dropSteps)return;
       const now=context.currentTime;
       const grid=next-Math.floor((next-now)/.0625)*.0625;
       const at=name==='flap'||grid-now>.04?now:grid;

@@ -23,7 +23,9 @@
   let segments,shield,magnet,until,endedAt,trail,w,h,size,anchor;
   let hitSize,fieldH,fieldY;
   let bird,assistAt,assistY,boost,pace;
-  let dropAt;
+  const capacity=3;
+  let pending,charges,dropAt,entryPace;
+  const build=()=>charges*capacity+energy;
   let jumpAt,linkAt,guardAt,beatOffset;
   const padAt=new Array(6);
   function fit(){
@@ -60,17 +62,22 @@
   function remember(){if(best>saved){save('relay-distance',best);saved=best}}
   function hud(){
     odometer();
-    const ready=energy===cells.length&&mode==='flight';
-    meter.setAttribute('aria-valuenow',energy);
-    meter.classList.toggle('ready',ready);
-    meter.querySelector('span').textContent=energy+'/'+cells.length;
-    cells.forEach((el,i)=>el.classList.toggle('on',i<energy));
+    const progress=auto?Math.ceil((1-(time-dropAt)/dropSeconds)*cells.length):build();
+    meter.setAttribute('aria-valuenow',progress);
+    meter.classList.toggle('ready',dropAt!==null);
+    meter.querySelector('span').textContent=auto?Math.ceil(dropAt+dropSeconds-time)+' s':progress+'/'+cells.length;
+    cells.forEach((el,i)=>el.classList.toggle('on',i<progress));
     const region=Math.floor(station/4)%4;
     $('#district').textContent=t(['月下山谷','午夜城区','潮汐海岸','雾中松林'][region],['Moon Valley','Midnight City','Tidal Coast','Pine Mist'][region]);
     $('#route').textContent=t('电塔 ','Tower ')+String(station+1).padStart(3,'0');
     if(mode==='over'){$('#powers').replaceChildren();return}
     let active='';
-    if(dropAt!==null)active='<b>'+(auto?'DROP · '+Math.ceil(dropAt+4-time)+' s':t('DROP 即将启动','DROP ready'))+'</b>';
+    if(dropAt!==null){
+      $('#powers').innerHTML=auto?'':'<b>'+t('准备冲刺','Get ready')+'</b>';
+      return;
+    }
+    if(pending)active='<b class="loading">'+icon(pending)+'<span>'+title(pending)+'</span><small>'+energy+'/'+capacity+'</small></b>';
+    else if(energy===capacity)active='<b>'+t('满能 · 拾取道具','Full · Grab an item')+'</b>';
     for(const [key,n] of [['shield',shield],['boost',boost],['magnet',magnet]]){
       if(n>0){
         const unit=t(' 塔',' left');
@@ -86,7 +93,7 @@
     const path=p=>mix(top(n),top(n+1),p)-.036-Math.sin(Math.PI*p)*(.053+.073*Math.cos(n*1.75));
     const list=[.2,.465,.73].map((p,i)=>({p,y:path(p)+.027*Math.sin(n*3+i*2),i}));
     // 乌鸦出现的航段只留星星，给玩家让出判断高度的空间。
-    const key=['magnet','shield',null,'magnet','boost',null][n%6];
+    const key=['magnet','shield',null,'boost','shield',null][n%6];
     if(key)list.push({p:.33,y:clamp(path(.33)+(n<5?0:n%2?.064:-.062),.245,.72),key});
     return list;
   }
@@ -94,18 +101,43 @@
     mode='ready';time=station=u=stars=magnet=vy=until=energy=shield=orbit=0;
     area.classList.remove('finished');pause.hidden=false;
     distance=-1;bird=null;y=top(0)-.036;
-    dropAt=null;
+    dropAt=pending=null;charges=0;
     jumpAt=linkAt=guardAt=-1;beatOffset=0;padAt.fill(-1);
     auto=false;boost=0;pace=1;
     trail=[];segments=[segment(0),segment(1)];
     pause.disabled=true;$('#notice').textContent='';
     guide(t('信号接通','Signal linked'),touch.matches?
-      t('轻点起飞 · 六星自动触发 DROP','Tap to fly · Six stars trigger DROP'):
-      t('点击或按空格起飞 · 集满六颗星自动触发 DROP','Click or press Space to fly. Six stars trigger DROP automatically.'));
+      t('轻点起飞 · 每三颗星启动一件道具','Tap to fly · Three stars power one item'):
+      t('点击或按空格起飞 · 每三颗星启动一件道具','Click or press Space to fly · Three stars power one item'));
     hud();
   }
-  function pickup(k){
-    const msg=title(k)+' · '+t(items[k][2],items[k][3]);
+  // 前三组三星各启动一件道具，最后一组直接给 DROP。满格未拾到道具时保留能量。
+  function slotOpen(){return !pending&&charges<3&&dropAt===null}
+  function collect(s){
+    if(s.key){
+      pending=s.key;
+      if(energy<capacity){
+        say(title(pending)+' · '+t('拾星充能','Collect stars to charge'));
+        soundtrack.cue('load');
+      }
+    }else{
+      padAt[station%2*3+s.i]=time;
+      stars++;
+      soundtrack.cue('star',s.i);
+      if(dropAt!==null||energy===capacity)return;
+      energy++;
+      soundtrack.charge(build());
+    }
+    if(energy!==capacity)return;
+    if(charges===3){
+      dropAt=time+soundtrack.drop();
+      say('');
+      return;
+    }
+    if(!pending)return;
+    const k=pending;
+    pending=null;energy=0;charges++;
+    const msg=title(k)+' · '+(charges===3?t('继续拾星触发 DROP','Collect stars for DROP'):t(items[k][2],items[k][3]));
     if(k==='shield')shield=2;
     if(k==='magnet')magnet=2;
     if(k==='boost')boost=2;
@@ -130,7 +162,7 @@
     station++;soundtrack.region(Math.floor(station/4)%4);u-=1;stars=0;
     segments.shift();segments.push(segment(station+1));bird=crow(station);hud();remember();
   }
-  // 能量和喷流共用一条飞行轨迹。横竖屏都给最末一颗星留出空间。
+  // 助推时只在仪表蓄星，速度回落后再恢复随身方块。
   function wake(i){
     const gap=Math.min(size*.16,(anchor*w-size*.47)/6);
     const x=-size*.43-(i+1)*gap;
@@ -141,7 +173,7 @@
   }
   function spark(i,lag=0){
     const [x,z]=wake(i);
-    const a=(less.matches?0:time*3.7-lag)+i*circle/Math.max(energy,1);
+    const a=(less.matches?0:time*3.7-lag)+i*circle/capacity;
     return [mix(x,Math.cos(a)*size*.69,orbit),mix(z,Math.sin(a)*size*.59,orbit)];
   }
   function crow(n){
@@ -188,22 +220,27 @@
   function step(dt){
     time+=dt;
     if(mode!=='flight')return;
-    // 满格后等下一个强拍，只有 DROP 的八拍接管高度。
+    // 只在 DROP 接管高度。六拍加速、四拍峰值、六拍滑回手动速度。
     if(dropAt!==null){
       const elapsed=time-dropAt;
       if(!auto&&elapsed>=0){
-        auto=true;assistAt=station+u;assistY=y;energy=0;hud();
-      }else if(elapsed>=4){
-        auto=false;dropAt=null;vy=-.19;
+        auto=true;assistAt=station+u;assistY=y;entryPace=pace;
+        energy=charges=0;soundtrack.charge(0);hud();
+      }else if(elapsed>=dropSeconds){
+        auto=false;dropAt=null;pace=1;vy=-.19;
         say(t('接手飞行 · 轻点上浮','Your turn · Tap to climb'));hud();
-      }else if(auto&&Math.floor(elapsed)!==Math.floor(elapsed-dt))hud();
+      }else if(auto&&Math.floor(elapsed*3)!==Math.floor((elapsed-dt)*3))hud();
+      if(auto){
+        const ramp=Math.min(1,elapsed/3,(dropSeconds-elapsed)/3);
+        pace=mix(elapsed<3?entryPace:1,3.45,ramp*ramp*(3-2*ramp));
+      }
     }
     const goal=shield?1:0;
     orbit=less.matches?goal:mix(orbit,goal,dt*9);
 
     if(until&&time>=until){$('#notice').textContent='';until=0}
     // 120 BPM，起步十拍一段，每四段减半拍，最低六拍。
-    pace=mix(pace,auto?2.08:boost?1.56:1,dt*5);
+    if(!auto)pace=mix(pace,boost?1.56:1,dt*5);
     const travel=Math.max(3,5-Math.floor(station/4)*.25)/pace;
     u+=dt/travel;
     if(auto){
@@ -224,7 +261,7 @@
       if(trail.length>31)trail.shift();
     }
     for(const s of segments[0]){
-      if(s.hit)continue;
+      if(s.hit||(s.key&&!slotOpen()))continue;
       const dx=(s.p-u)*spacing,dy=s.y-y;
       const radius=magnet&&!s.key?2.5:1;
       if(Math.hypot(dx/Math.max(.036,21/w),dy/Math.max(s.key?.071:.078,24/h)/radius)>1)continue;
@@ -233,18 +270,7 @@
       // 拾取只借一次小跳，保留更强的手动起跳，连吃时不叠加速度。
       jumpAt=time;
       if(!auto)vy=Math.min(vy,-.15);
-      if(s.key)pickup(s.key);
-      else{
-        padAt[dropAt===null?energy:station%2*3+s.i]=time;
-        if(dropAt===null){
-          energy++;
-          if(energy===cells.length){
-            dropAt=time+soundtrack.drop();
-            say('');
-          }
-        }
-        stars++;soundtrack.cue('star',s.i);
-      }
+      collect(s);
       hud();
     }
     if(u>=1)arrive();
@@ -302,7 +328,7 @@
       }
       return;
     }
-    if(x<-2*r||x>w+2*r||n+s.p<station+u-.085)return;
+    if((s.key&&!slotOpen())||x<-2*r||x>w+2*r||n+s.p<station+u-.085)return;
     ctx.save();
     if(magnet&&!s.key&&!less.matches&&Math.abs(s.y-y)<.18){
       const pull=clamp(1-Math.abs(n+s.p-station-u)/.17,0,1);
@@ -360,11 +386,12 @@
     }
   }
 
+  function thrust(){return Math.sqrt(clamp((pace-1)/2.45,0,1))}
   function drive(x,z){
     ctx.save();ctx.translate(x,z);ctx.shadowBlur=0;
-    // 沿实际轨迹紧贴猫身叠印，先画最淡的远影，再叠能量和助推光。
+    // 幻影紧贴猫身，喷流只在助推段出现。
     if(pace>1.05&&cat.naturalWidth){
-      const rush=clamp((pace-1)/1.08,0,1);
+      const rush=thrust();
       for(let i=Math.ceil(rush*3);i>0;i--){
         const past=trail[trail.length-1-4*i];
         if(past===undefined)continue;
@@ -374,7 +401,11 @@
         ctx.drawImage(cat,-size/2,-size/2,size,size);ctx.restore();
       }
     }
-    if(magnet){
+    if(shield&&!auto&&(boost||pace>1.05)){
+      ctx.strokeStyle='#fffc';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(0,0,size*.62,-1.14,1.14);ctx.stroke();
+    }
+    if(magnet&&!auto){
       for(let i=0;i<2;i++){
         const f=(time*1.36+i*.5)%1;
         ctx.strokeStyle='rgba(255,255,255,'+(.75*Math.sin(f*Math.PI))+')';
@@ -389,7 +420,7 @@
       const beat=(time-dropAt)%1;
       ring(0,0,size*(.51+beat*.39),.46*(1-beat)**2);
     }else if(boost){
-      // 助推光走星粒两侧，尾迹中间的方块仍能逐颗数清。
+      // 两束喷流和幻影共用航迹，中心留空。
       ctx.strokeStyle='#fff';
       for(const side of [-1,1]){
         const phase=(time*2.4+(side+1)*.25)%1;
@@ -422,7 +453,7 @@
     const age=time-jumpAt,hop=pulse(age,.38),land=pulse(time-linkAt,.32);
     const block=pulse(time-guardAt,.29);
     const charge=dropAt!==null&&!auto?1:0;
-    const run=clamp((pace-1)/1.08,0,1);
+    const run=thrust();
     const clock=dropAt!==null&&time>=dropAt?time-dropAt:time+beatOffset;
     const kick=pulse(clock%.5,.29);
     const pitch=auto?0:clamp(vy*.25,-.09,.13);
@@ -462,11 +493,12 @@
   function perch(age){
     const t=less.matches?0:Math.max(0,age-.24);
     const scale=Math.min(w*.35,h*.21,194)/192;
-    const rest=h*.418+scale*13*Math.sin(t*17)*Math.exp(-5*t);
-    const sag=h*.19,breath=Math.sin(t*2.4);
+    const flex=scale*7*Math.sin(t*13)*Math.exp(-6*t);
+    const rest=h*.418+flex;
+    const sag=h*.19+flex,breath=Math.sin(t*2.4);
     ctx.save();ctx.translate(w/2,rest);
     for(let i=2;i>=0;i--){
-      const edge=sag*(1-i*.29),dy=i*scale*10;
+      const edge=sag-h*.19*i*.29,dy=i*scale*10;
       ctx.beginPath();ctx.moveTo(-w/2,dy-edge);ctx.quadraticCurveTo(0,dy+edge,w/2,dy-edge);
       ctx.strokeStyle='#060606';ctx.lineWidth=i?1.4:3.5;ctx.stroke();
       ctx.strokeStyle=i?'#ffffff38':'#ffffffaa';ctx.lineWidth=i?.5:1;ctx.stroke();
@@ -489,11 +521,10 @@
     ctx.restore();
   }
   function draw(){
-    // 结算时只让景深减速滑行，里程和碰撞都停在最后一拍。
+    // 结算沿用最后一帧的镜头位置，只让灯光和水面继续变化。
     const ending=mode==='over';
     const age=ending&&!less.matches?(performance.now()-endedAt)/1000:0;
-    const coast=.07*(1-Math.exp(-age*3))+.018*age;
-    horizon.draw(bg,station+u+coast,time,less.matches);
+    horizon.draw(bg,station+u,time,less.matches);
     ctx.clearRect(0,0,w,h);
     if(ending&&(less.matches||age>=.24)){perch(age);return}
     if(!paused&&mode==='flight'){
@@ -503,11 +534,10 @@
     const x=anchor*w,z=sy(y)+(mode==='ready'&&!less.matches?Math.sin(time*3)*3:0);
     const r=clamp(hitSize*.193,8.4,13);
     ctx.save();ctx.lineWidth=1.3;
-    if(ending)ctx.translate(-coast*spacing*w,0);
     if((auto||boost)&&mode==='flight'&&!less.matches){
-      ctx.fillStyle=auto?'#ffffff66':'#ffffff44';
+      ctx.fillStyle='rgba(255,255,255,'+(.09+.31*thrust())+')';
       for(let i=0;i<(auto?18:9);i++){
-        const at=w*(1-(i*.618+time*(.62+i%3*.21))%1);
+        const at=w*(1-(i*.618+(station+u)*(1.6+i%3*.5))%1);
         const lineY=h*(.18+((i*13)%29)/43);
         if(Math.abs(at-x)>size*1.6||Math.abs(lineY-z)>size)ctx.fillRect(at,lineY,size*(.23+.18*(i%4)),1);
       }
@@ -529,7 +559,7 @@
     if(mode==='flight'){
       if(!less.matches)drive(x,z);
       ctx.shadowColor='#fff';ctx.shadowBlur=2;ctx.fillStyle='white';
-      const count=shield?Math.max(energy,1):energy;
+      const count=auto||boost||pace>1.05?0:shield?capacity:energy;
       for(let i=0;i<count;i++){
         const [a,b]=spark(i),d=clamp(size*.086,3,7);
         if(orbit>.1&&!less.matches){
@@ -579,7 +609,7 @@
       cancelAnimationFrame(frameId);
       $('#relay-help strong').textContent=t('已暂停','Paused');
       $('#inventory').innerHTML=Object.keys(items).map(k=>'<div>'+icon(k)+'<b>'+title(k)+'</b><span>'+t(items[k][2],items[k][3])+'</span></div>').join('');
-      $('#relay-help small').textContent=t('轻点上浮，乌鸦收翅后起跳躲开。集满六颗星，DROP 自动冲刺四秒。','Tap to climb. Dodge when the crow folds its wings. Six stars trigger a four-second DROP automatically.');
+      $('#relay-help small').textContent=t('每三颗星启动一件道具，先攒星或先捡道具都行。启动三件后，再集三颗星自动冲刺八秒。乌鸦收翅时起跳躲开。','Three stars power one item, in either order. Power three items, then collect three more stars for an eight-second DROP. Tap to dodge when a crow folds its wings.');
     }else resume();
   }
   function enter(){
@@ -618,7 +648,10 @@
   leave.onclick=exitGame;
   $('#retry').onclick=()=>{canvas.focus({preventScroll:true});input()};
   pause.onclick=()=>{togglePause();canvas.focus({preventScroll:true})};
-  volume.addEventListener('click',()=>{if(mode!=='off')canvas.focus({preventScroll:true})});
+  volume.addEventListener('click',()=>{
+    if(mode!=='off')canvas.focus({preventScroll:true});
+    if(mode==='flight'&&dropAt!==null&&!video.muted)soundtrack.syncDrop(time-dropAt);
+  });
   canvas.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();canvas.focus({preventScroll:true});input()}};
   document.addEventListener('keydown',e=>{
     if(mode==='off')return;
