@@ -362,6 +362,18 @@
 
   function drive(x,z){
     ctx.save();ctx.translate(x,z);ctx.shadowBlur=0;
+    // 沿实际轨迹紧贴猫身叠印，先画最淡的远影，再叠能量和助推光。
+    if(pace>1.05&&cat.naturalWidth){
+      const rush=clamp((pace-1)/1.08,0,1);
+      for(let i=Math.ceil(rush*3);i>0;i--){
+        const past=trail[trail.length-1-4*i];
+        if(past===undefined)continue;
+        ctx.save();ctx.globalAlpha=rush*(.28-.064*i);
+        ctx.translate(-size*.32*i,(past-y)*fieldH);
+        ctx.transform(1,0,-.27*rush,1,0,0);
+        ctx.drawImage(cat,-size/2,-size/2,size,size);ctx.restore();
+      }
+    }
     if(magnet){
       for(let i=0;i<2;i++){
         const f=(time*1.36+i*.5)%1;
@@ -374,21 +386,7 @@
       ring(0,0,size*(.52+wait*.48),.68*(1-wait));
     }
     if(auto){
-      // DROP 消耗了尾部能量，沿原航迹逐个放出幻影，减速时依次收回。
-      const age=time-dropAt;
-      const gap=size*.83;
-      for(let i=2;i>0;i--){
-        const offset=i*gap+size*.29*orbit;
-        if(offset>x-size*.24)continue;
-        const past=trail[trail.length-1-9*i];
-        if(past===undefined||!cat.naturalWidth)continue;
-        const fade=clamp(Math.min(age-.07*i,4-age)*7,0,1);
-        ctx.save();ctx.globalAlpha=fade*(i===1?.36:.17);
-        ctx.translate(-offset,(past-y)*fieldH);
-        ctx.transform(1,0,-.3,1,0,0);
-        ctx.drawImage(cat,-size*.46,-size*.46,size*.92,size*.92);ctx.restore();
-      }
-      const beat=age%1;
+      const beat=(time-dropAt)%1;
       ring(0,0,size*(.51+beat*.39),.46*(1-beat)**2);
     }else if(boost){
       // 助推光走星粒两侧，尾迹中间的方块仍能逐颗数清。

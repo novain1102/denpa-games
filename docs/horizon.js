@@ -47,7 +47,7 @@ function createHorizon(){
       if(a>.96){c.fillStyle=grey[83];c.fillRect(x-2,y,5,1);c.fillRect(x,y-2,1,5)}
       c.fillStyle=grey[45+Math.floor(a*205)];c.fillRect(x,y,1,1);
     }
-    sky=c.canvas;
+    sky=c.createPattern(c.canvas,'repeat-x');
     const r=Math.round(Math.min(w*.056,h*.062)),m=surface(r*6,r*6);
     const halo=m.createRadialGradient(3*r,3*r,r,3*r,3*r,3*r);
     halo.addColorStop(0,'#ffffff25');halo.addColorStop(1,'#ffffff00');
@@ -269,9 +269,10 @@ function createHorizon(){
     ctx.restore();
   }
   function draw(ctx,distance,time,reduced){
-    const offset=Math.round((distance*w*.019+(reduced?0:time*1.25))%sky.width);
-    ctx.drawImage(sky,-offset,0);
-    if(offset)ctx.drawImage(sky,sky.width-offset,0);
+    // 星空只跟随里程，保留小数位移。停在起飞点时只有灯光随时间变化。
+    const offset=distance*w*.019;
+    ctx.save();ctx.translate(-offset,0);
+    ctx.fillStyle=sky;ctx.fillRect(offset,0,w,h);ctx.restore();
     ctx.drawImage(moon.canvas,moon.x,moon.y);
     for(const layer of layers){
       const x=Math.round((distance+.45)*layer.step-w*.5);
