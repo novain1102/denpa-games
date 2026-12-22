@@ -201,6 +201,11 @@ const soundtrack=(()=>{
   document.addEventListener('visibilitychange',sync);
   return {
     start,
+    // next 是预排的下一格，扣掉预排量才是此刻听到的拍位。
+    position(){
+      if(!context||video.muted||context.state!=='running')return null;
+      return step*.125-(next-context.currentTime);
+    },
     fly(on){
       if(on&&!flying)region=0;
       if(!on)dropStep=Infinity;

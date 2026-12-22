@@ -5,9 +5,10 @@
   const area=$('#relay'), canvas=$('#flight'), ctx=canvas.getContext('2d');
   const pause=$('#pause'), leave=$('#leave'), help=$('#relay-help');
   const t=(cn,en)=>lang==='zh'?cn:en;
+  const touch=matchMedia('(pointer: coarse)');
   const mix=(a,b,u)=>a+(b-a)*u;
   const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-  const circle=Math.PI*2, spacing=.71;
+  const circle=Math.PI*2;
   const items={
     magnet:['磁场','Magnet','吸引附近的星星','Pull stars closer','M5 4V13a7 7 0 0 0 14 0V4M5 8H8M16 8H19'],
     shield:['护盾','Shield','星能绕身挡乌鸦','Stars block crows','M12 2L20 5V11Q20 17 12 22Q4 17 4 11V5Z'],
@@ -21,15 +22,26 @@
   let mode='off',paused=false,previousScene,time,last,frameId;
   let distance,best=Number(read('relay-distance'))||0,saved=best,lives,energy,fuel,orbit,station,u,y,vy,dock,stars,missed,auto;
   let segments,shield,magnet,until,restart,trail,bursts,w,h,size,anchor;
+  let spacing,hitSize,fieldH,fieldY;
   let bird,refill,assistAt,assistY,boost,pace;
   let heldAt,dropAt;
+  let jumpAt,linkAt,guardAt,hurtAt,beatOffset;
+  const padAt=new Array(6);
   function fit(){
-    w=innerWidth;h=innerHeight;
+    w=canvas.clientWidth;h=canvas.clientHeight;
     const ratio=Math.min(devicePixelRatio,2);
     canvas.width=w*ratio;canvas.height=h*ratio;
     ctx.setTransform(ratio,0,0,ratio,0,0);
-    size=clamp(Math.min(w,h)*.092,39,84);
-    anchor=w<h?.18:.215;
+    hitSize=clamp(Math.min(w,h)*.092,39,84);
+    size=Math.max(hitSize,clamp(Math.min(w,h)*.15,48,64));
+    anchor=w<h?.226:.215;
+    spacing=w<h?.77:.71;
+    // 飞行和碰撞仍用同一套坐标。给顶部操作和底部状态留空间，旋转屏幕不改变航线。
+    const ceiling=Math.max(h*.155,$('header').offsetHeight+size*.45,w<h?h*.177+w*.056+size*.4:0);
+    const floor=Math.min(h*.84,h-parseFloat(getComputedStyle($('#powers')).bottom)-32-size*.41,
+      h-parseFloat(getComputedStyle($('#hud')).bottom)-58-size*.41);
+    fieldH=(floor-ceiling)/(.84-.155);
+    fieldY=ceiling-.155*fieldH;
     const scale=Math.max(1.55,w/900,h/640);
     scene.width=Math.round(w/scale);scene.height=Math.round(h/scale);
     horizon.resize(scene.width,scene.height);
@@ -55,10 +67,15 @@
     const region=Math.floor(station/4)%4;
     $('#district').textContent=t(['月下山谷','午夜城区','潮汐海岸','雾中松林'][region],['Moon Valley','Midnight City','Tidal Coast','Pine Mist'][region]);
     $('#route').textContent=t('电塔 ','Tower ')+String(station+1).padStart(3,'0');
+    if(mode==='over'){$('#powers').replaceChildren();return}
     let active=energy===6&&!auto?'<b>'+t('长按释放 DROP','Hold for DROP')+'</b>':'';
     if(dropAt!==null)active='<b>'+ (time<dropAt?t('蓄势','Build'):'DROP') +'</b>';
     for(const [key,n] of [['shield',shield],['pilot',dropAt===null?Math.ceil(auto):0],['boost',boost],['magnet',magnet]]){
-      if(n>0)active+='<b>'+icon(key)+title(key)+'<small>'+n+(key==='pilot'?' s':t(' 塔',' left'))+'</small></b>';
+      if(n>0){
+        const unit=key==='pilot'?' s':t(' 塔',' left');
+        active+='<b aria-label="'+title(key)+' '+n+unit+'">'+icon(key)+'<span>'+title(key)+'</span><small>'+n+
+          (key==='pilot'?unit:'<span>'+unit+'</span>')+'</small></b>';
+      }
     }
     $('#powers').innerHTML=active;
   }
@@ -76,6 +93,7 @@
     mode='ready';time=station=u=stars=magnet=vy=until=energy=fuel=shield=orbit=0;
     distance=-1;lives=3;dock=bird=null;missed=false;y=top(0)-.036;
     heldAt=dropAt=null;
+    jumpAt=linkAt=guardAt=hurtAt=-1;beatOffset=0;padAt.fill(-1);
     auto=boost=0;pace=1;refill=assistAt=-1;
     trail=[];bursts=[];segments=[segment(0),segment(1)];
     pause.disabled=true;$('#notice').textContent='';
@@ -106,17 +124,18 @@
   }
   function damage(reason){
     if(missed)return;
-    missed=true;
+    missed=true;hurtAt=time;
     lives--;soundtrack.cue('miss');say(reason+t(' · 电量 −1',' · Charge −1'));
     if(!lives){
       mode='over';soundtrack.fly(false);restart=performance.now()+380;pause.disabled=true;$('#notice').textContent='';
       odometer();remember();
-      guide(t('信号中断  ·  ','Signal lost  ·  ')+meters(distance),t('轻点或按空格重新出发','Tap or press Space to restart'));
+      guide(t('信号中断  ·  ','Signal lost  ·  ')+meters(distance),touch.matches?t('轻点重新出发','Tap to restart'):t('轻点或按空格重新出发','Tap or press Space to restart'));
     }
     hud();
   }
   function arrive(){
     if(stars){
+      linkAt=time;
       if(!less.matches)bursts.push([station+1,top(station+1),time,2]);
       soundtrack.cue(stars===3?'perfect':'link');
     }
@@ -131,7 +150,7 @@
     const x=-size*.43-(i+1)*gap;
     const t=less.matches?0:time;
     const lag=trail[Math.max(0,trail.length-1-(i+1)*5)];
-    const dy=lag?(lag[1]-y)*h*.48:0;
+    const dy=lag?(lag[1]-y)*fieldH*.48:0;
     const z=dy+Math.sin(t*5-i*.68)*size*(.036+i*.008);
     const a=t*3.7+i*circle/Math.max(energy,1);
     return [mix(x,Math.cos(a)*size*.69,orbit),mix(z,Math.sin(a)*size*.59,orbit)];
@@ -145,17 +164,17 @@
   function birdX(){return (anchor+(bird.cross-u)*1.27)*w}
   function encounter(){
     if(!bird||bird.done)return;
-    const dx=birdX()-anchor*w,dy=(bird.height-y)*h;
+    const dx=birdX()-anchor*w,dy=(bird.height-y)*fieldH;
     if(shield&&orbit>.8&&energy){
       for(let i=0;i<energy;i++){
         const [a,b]=spark(i);
-        if(Math.hypot(dx-a,dy-b)>size*.47)continue;
-        energy--;if(!energy)shield=0;
+        if(Math.hypot(dx-a,dy-b)>hitSize*.47)continue;
+        energy--;guardAt=time;if(!energy)shield=0;
         bird.done=true;bird.turn=time;bird.launch=birdX()/w;
         say(t('星盾弹开了乌鸦','Crow deflected'));soundtrack.cue('shield');hud();return;
       }
     }
-    if(Math.hypot(dx,dy)<size*.54){
+    if(Math.hypot(dx,(bird.height-y)*h)<hitSize*.54){
       bird.done=true;
       if(!auto&&!boost)damage(t('撞到乌鸦','Crow hit'));
       else {bird.turn=time;bird.launch=birdX()/w}
@@ -220,7 +239,10 @@
       if(Math.hypot(dx/Math.max(.036,21/w),dy/Math.max(s.key?.071:.078,24/h)/radius)>1)continue;
       s.hit=true;
       if(s.key)pickup(s.key);
-      else{stars++;energy=Math.min(6,energy+1);soundtrack.cue('star',s.i)}
+      else{
+        padAt[station%2*3+s.i]=time;
+        stars++;energy=Math.min(6,energy+1);soundtrack.cue('star',s.i);
+      }
       if(!less.matches)bursts.push([station+s.p,s.y,time,1]);
       hud();
     }
@@ -228,8 +250,9 @@
     odometer();
   }
   function sx(n){return (anchor+(n-station-u)*spacing)*w}
+  function sy(v){return fieldY+v*fieldH}
   function tower(n){
-    const x=sx(n),z=top(n)*h,len=h-z,base=clamp(len*.13,17,w*.074);
+    const x=sx(n),z=sy(top(n)),len=h-z,base=clamp(len*.13,17,w*.074);
     if(x<-base*2||x>w+base*2)return;
     ctx.save();ctx.translate(x,z);
     ctx.strokeStyle='#080808';ctx.lineWidth=1.55;
@@ -260,12 +283,12 @@
     ctx.beginPath();ctx.arc(x,z,r,0,circle);ctx.strokeStyle='rgba(255,255,255,'+alpha+')';ctx.stroke();
   }
   function drawItem(s,n,r){
-    const x=sx(n+s.p),z=h*s.y;
+    const x=sx(n+s.p),z=sy(s.y);
     if(s.hit||x<-2*r||x>w+2*r||n+s.p<station+u-.085)return;
     ctx.save();
-    if(magnet&&!s.key&&!less.matches&&Math.abs(z-y*h)<.18*h){
+    if(magnet&&!s.key&&!less.matches&&Math.abs(s.y-y)<.18){
       const pull=clamp(1-Math.abs(n+s.p-station-u)/.17,0,1);
-      ctx.translate(x,mix(z,y*h,pull*pull));
+      ctx.translate(x,mix(z,sy(y),pull*pull));
     }else ctx.translate(x,z);
     if(s.key){
       ctx.scale(r/10,r/10);
@@ -307,10 +330,10 @@
       const p=clamp((age-i*.032)/.98,0,1);
       if(i&&p===0)continue;
       const x=age<0?birdX():mix(bird.launch*w,moonX,p)+Math.sin(Math.PI*p)*w*.17;
-      const z=mix(bird.height*h,moonY,1-(1-p)**2);
+      const z=mix(sy(bird.height),moonY,1-(1-p)**2);
       if(x<-size||x>w+size)continue;
       ctx.save();ctx.translate(x,z);
-      const scale=size/35*(1-.95*p);
+      const scale=hitSize/35*(1-.95*p);
       ctx.scale(scale,scale);
       if(!less.matches)ctx.rotate(p*circle*2);
       ctx.globalAlpha=(i?.35-i*.065:1)*(less.matches?1-p:1);
@@ -354,11 +377,67 @@
     ctx.restore();
   }
 
+  // 猫脸沿用主稿的 192 格画板。旋钮只转刻度，六键的行程只改变画面，不动碰撞区。
+  const face=new Path2D('M-68 -61L-35 -40H35L68 -61V8H-68Z');
+  const dial=new Path2D('M9.776 -2A10 9.5 0 1 0 9.776 2h-8v-4Z');
+  function pulse(age,length){
+    if(age<0||age>=length)return 0;
+    const p=age/length;
+    return Math.sin(Math.PI*Math.sqrt(p))*(1-p);
+  }
+  function drawCat(x,z){
+    if(less.matches||mode!=='flight'){
+      if(cat.naturalWidth)ctx.drawImage(cat,x-size/2,z-size/2,size,size);
+      return;
+    }
+    const age=time-jumpAt,hop=pulse(age,.38),land=pulse(time-linkAt,.32);
+    const impact=pulse(time-hurtAt,.44),block=pulse(time-guardAt,.29);
+    const charge=dropAt!==null&&time<dropAt?1:heldAt===null?0:clamp((time-heldAt-.13)/.21,0,1);
+    const run=clamp((pace-1)/1.08,0,1);
+    const clock=dropAt!==null&&time>=dropAt?time-dropAt:time+beatOffset;
+    const kick=pulse(clock%.5,.29);
+    const pitch=auto||dock!==null?0:clamp(vy*.25,-.09,.13);
+    const tilt=9+run*(14+3*kick)-charge*5;
+    const gaze=-.88*pulse(age-.045,.39)-.42*land+.35*impact;
+    ctx.save();
+    ctx.translate(x,z);ctx.scale(size/192,size/192);
+    ctx.rotate(pitch-.095*hop+.18*impact-.08*block);
+    ctx.transform(1,0,-Math.tan(tilt*Math.PI/180),1,-1,6.5);
+    // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
+    const press=charge*.12+.13*land+.09*impact+.045*run*kick;
+    ctx.scale(1+press*.52,1-press+.072*hop);
+    ctx.shadowBlur=4;ctx.fillStyle='#fff';ctx.fill(face);ctx.shadowBlur=0;
+    ctx.fillStyle='#101010';
+    for(const dx of [-30,30]){
+      ctx.save();ctx.translate(dx,-17);
+      ctx.scale(1,Math.max(.18,1-.32*run-.42*charge-impact-.92*block));
+      ctx.rotate(gaze);ctx.fill(dial);ctx.restore();
+    }
+    ctx.fillRect(-6.68,-13-3*hop+3*charge-2*land,14,5);
+    // 每拍轮到一组三键。起跳时前组先弹出，后组晚一点回应，拾星则单独触发对应键。
+    ctx.fillStyle='#fff';ctx.shadowBlur=3;
+    for(let i=0;i<6;i++){
+      const beat=(clock+1-(i>=3?.5:0)-(i%3)*.125)%1;
+      const note=pulse(beat,.23),star=pulse(time-padAt[i],.35);
+      const lag=age-i*.033;
+      const jump=25*pulse(lag-.024,.29)-14*pulse(lag,.09);
+      const base=i%3?20:32;
+      const height=base*(1-.33*charge-.27*land-.2*impact)+jump+19*star+
+        (7+run*11+(auto?4:0))*note+run*kick*6;
+      ctx.globalAlpha=1-.45*star-.26*note;
+      ctx.fillRect(-68+i*24,16,16,clamp(height,10,55));
+    }
+    ctx.restore();
+  }
   function draw(){
     horizon.draw(bg,station+u,time,less.matches);
     ctx.clearRect(0,0,w,h);
-    const x=anchor*w,z=y*h+(mode==='ready'&&!less.matches?Math.sin(time*3)*3:0);
-    const r=clamp(size*.193,8.4,13);
+    if(!paused&&mode==='flight'){
+      const musicTime=soundtrack.position();
+      if(musicTime!==null)beatOffset=musicTime-time;
+    }
+    const x=anchor*w,z=sy(y)+(mode==='ready'&&!less.matches?Math.sin(time*3)*3:0);
+    const r=clamp(hitSize*.193,8.4,13);
     ctx.save();ctx.lineWidth=1.3;
     if(dropAt!==null&&!less.matches){
       const age=time-dropAt;
@@ -371,11 +450,6 @@
           const at=w*(1-(i*.618+age*(.62+i%3*.21))%1);
           ctx.fillRect(at,h*(.18+((i*13)%29)/43),size*(.2+.18*(i%4)),1+i%2);
         }
-        if(cat.naturalWidth)for(let i=4;i>0;i--){
-          ctx.globalAlpha=(5-i)*.078;
-          ctx.drawImage(cat,x-size*(.5+i*.28),z-size*.5,size,size);
-        }
-        ctx.globalAlpha=1;
       }
     }
     for(let i=station;i<=station+2;i++)tower(i);
@@ -384,9 +458,9 @@
       const n=station+j;
       if(sx(n)>w)continue;
       ctx.strokeStyle='#ffffff81';ctx.setLineDash([2,8]);ctx.beginPath();
-      ctx.moveTo(sx(n),top(n)*h);
-      for(const s of list)if(!s.key)ctx.lineTo(sx(n+s.p),s.y*h);
-      const a=sx(n+1),b=top(n+1)*h;
+      ctx.moveTo(sx(n),sy(top(n)));
+      for(const s of list)if(!s.key)ctx.lineTo(sx(n+s.p),sy(s.y));
+      const a=sx(n+1),b=sy(top(n+1));
       ctx.lineTo(a,b);ctx.stroke();ctx.setLineDash([]);
       const phase=less.matches?.31:(time*.81)%1;
       ring(a,b,r*1.08,.95);ring(a,b,r*(1.16+phase*2.12),.85*(1-phase));
@@ -395,13 +469,13 @@
     if(!less.matches){
       for(const [a,b,born,power] of bursts){
         const f=(time-born)/.53;
-        ring(sx(a),b*h,r*(1+f*2.65)*power,1-f);
+        ring(sx(a),sy(b),r*(1+f*2.65)*power,1-f);
       }
       for(const [a,b,born] of trail){
         ctx.fillStyle='rgba(255,255,255,'+(.6*(1-(time-born)/.4))+')';
-        ctx.fillRect(sx(a),b*h,size*.055,2.2);
+        ctx.fillRect(sx(a),sy(b),size*.055,2.2);
         if(auto){
-          ctx.fillRect(sx(a)-8,b*h+6,5,1);ctx.fillRect(sx(a)-8,b*h-6,5,1);
+          ctx.fillRect(sx(a)-8,sy(b)+6,5,1);ctx.fillRect(sx(a)-8,sy(b)-6,5,1);
         }
       }
     }
@@ -436,11 +510,19 @@
       aura(x,z);
     }
     ctx.shadowColor='black';ctx.shadowBlur=7;
-    if(cat.naturalWidth){
-      ctx.translate(x,z);
-      if(mode==='flight'&&dock===null&&!less.matches)ctx.rotate(clamp(vy*.18,-.074,.11));
-      ctx.drawImage(cat,-size/2,-size/2,size,size);
+    if(!less.matches&&pace>1.05&&mode==='flight'){
+      const rush=clamp((pace-1)/1.08,0,1);
+      for(let i=1;i<=Math.ceil(rush*3);i++){
+        const past=trail[Math.max(0,trail.length-1-4*i)];
+        if(!past)break;
+        ctx.save();
+        ctx.globalAlpha=rush*(.28-.064*i);
+        ctx.translate(x-size*.32*i,sy(past[1]));ctx.transform(1,0,-.27*rush,1,0,0);
+        if(cat.naturalWidth)ctx.drawImage(cat,-size/2,-size/2,size,size);
+        ctx.restore();
+      }
     }
+    drawCat(x,z);
     ctx.restore();
   }
   function loop(now){
@@ -464,7 +546,9 @@
       cancelAnimationFrame(frameId);
       $('#relay-help strong').textContent=t('已暂停','Paused');
       $('#inventory').innerHTML=Object.keys(items).map(k=>'<div>'+icon(k)+'<b>'+title(k)+'</b><span>'+t(items[k][2],items[k][3])+'</span></div>').join('');
-      $('#relay-help small').textContent=t('攒满六颗星，长按屏幕或空格释放 DROP。轻点继续。','Hold the screen or Space at six stars for a DROP. Tap to resume.');
+      $('#relay-help small').textContent=touch.matches?
+        t('轻点上浮，攒满六颗星后长按释放 DROP。轻点继续。','Tap to climb. Hold at six stars for a DROP. Tap to resume.'):
+        t('攒满六颗星，长按屏幕或空格释放 DROP。轻点继续。','Hold the screen or Space at six stars for a DROP. Tap to resume.');
     }else resume();
   }
   function enter(){
@@ -493,7 +577,7 @@
     if(mode==='ready'){
       mode='flight';soundtrack.fly(true);guide();pause.disabled=false;resume();
     }
-    if(dock===null&&!auto){vy=-.30;soundtrack.cue('flap')}
+    if(dock===null&&!auto){vy=-.30;jumpAt=time;soundtrack.cue('flap')}
   }
   let sent=0;
   video.addEventListener('ended',()=>{

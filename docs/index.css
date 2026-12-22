@@ -5,6 +5,11 @@
   --dim:#c7c7c7;
   --wire:#515151;
   --size:min(36vh,32vw,410px);
+  --side:calc(max(env(safe-area-inset-left),env(safe-area-inset-right)) + 9px);
+  --head:max(env(safe-area-inset-top),3.6vh);
+  --foot:max(4vh,env(safe-area-inset-bottom));
+  -webkit-text-size-adjust:100%;
+  -webkit-tap-highlight-color:transparent;
   font-family:"PingFang SC","Microsoft YaHei",sans-serif;
   background:var(--night);
   color:var(--paper);
@@ -15,7 +20,7 @@ canvas {position:fixed; inset:0; width:100%; height:100%; pointer-events:none;}
 #scene {image-rendering:pixelated}
 button {border:0;color:inherit;background:none;font:inherit;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;min-height:44px;touch-action:manipulation}
 button:focus-visible {outline:2px solid white;outline-offset:6px}
-header {display:flex;justify-content:space-between;align-items:center;position:absolute;inset:0 0 auto;z-index:2;padding:max(env(safe-area-inset-top),3.6vh) 4.25vw 0}
+header {display:flex;justify-content:space-between;align-items:center;position:absolute;inset:0 0 auto;z-index:2;padding:var(--head) max(4.25vw,var(--side)) 0}
 .brand,nav {display:flex;align-items:center}
 .brand {font-size:18px;font-weight:700;letter-spacing:.09em;gap:12px}
 .brand svg {width:36px}
@@ -25,7 +30,7 @@ nav {gap:22px;font-size:15px}
 #volume[aria-pressed=true] .off,#volume[aria-pressed=false] .on {display:none}
 #intro {gap:9px;letter-spacing:.05em}
 #intro svg {width:15px}
-main {height:100vh;height:100svh;position:relative;display:grid;place-items:center;min-height:min(375px,100svh)}
+main {height:100vh;height:100dvh;position:relative;display:grid;place-items:center}
 .stage {display:flex;flex-direction:column;align-items:center;position:relative;top:-5vh}
 .mark {width:var(--size);aspect-ratio:1.30;position:relative;overflow:hidden}
 .mark img,.mark video {width:398%;height:auto;position:absolute;top:50%;left:50%;transform:translate(-50%,-50.25%)}
@@ -39,10 +44,11 @@ h1 {font-size:clamp(16px,2.25vh,24px);font-weight:500;letter-spacing:.23em;margi
 #send.busy path {d:path("M4 4H16V16H4Z")}
 .status {position:absolute;top:calc(100% + 14px);font-size:13px;letter-spacing:.1em;white-space:nowrap}
 .status:not(:empty){background:var(--night);padding:3px 9px}
-dialog {color:white;background:var(--night);padding:clamp(28px,5vw,70px);width:min(90vw,580px);border:1px solid var(--wire)}
+dialog {color:white;background:var(--night);padding:0;width:min(90vw,580px,100vw - 2 * var(--side) - 16px);border:1px solid var(--wire);overflow:hidden;max-height:none}
+.about-content {padding:clamp(28px,5vw,70px);overflow:auto;overscroll-behavior:contain;max-height:calc(100dvh - var(--head) - var(--foot) - 22px)}
 dialog::backdrop {background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
 dialog img {width:165px;margin-left:-12px}
-.close {position:absolute;top:12px;right:12px;width:44px}
+.close {position:absolute;top:8px;right:8px;width:44px;background:var(--night);z-index:1}
 .close svg {width:22px;fill:none;stroke:currentColor;stroke-width:1.8}
 h2 {margin:22px 0;font-size:30px}
 p {line-height:1.9;color:#ddd;font-size:16px}
@@ -53,24 +59,22 @@ p {line-height:1.9;color:#ddd;font-size:16px}
   #send:hover {box-shadow:7px 7px var(--wire);translate:-1px -1px}
 }
 @media(max-aspect-ratio:1/1) {
-  :root {--size:min(62vw,32vh)}
-  header {padding:max(env(safe-area-inset-top),20px) 6vw 0}
+  :root {--size:min(60vw,31dvh,380px);--head:max(env(safe-area-inset-top),clamp(8px,2.4dvh,24px))}
+  header {padding-inline:max(5.5vw,var(--side))}
   .brand {font-size:15px;gap:7px}
   .brand svg {width:29px}
   nav {gap:5px;font-size:14px}
-  .stage {top:-7vh}
-  h1 {font-size:16px;margin:2.4vh 0 4.7vh}
+  .stage {top:calc(-6dvh + env(safe-area-inset-top) * .36)}
+  h1 {font-size:16px;margin:2.4dvh 0 4.7dvh}
   #send {font-size:15px;height:46px}
 }
 @media(max-height:540px) {
-  header {padding-top:8px}
-  .stage {top:-3vh}
-  h1 {font-size:14px;margin:2vh 0 4vh}
-  #send {font-size:14px;min-height:36px;height:36px}
+  h1 {font-size:14px;margin:2dvh 0 4dvh}
+  #send {font-size:14px;min-height:40px;height:40px}
   .status {top:calc(100% + 8px)}
 }
 
-#lang {min-width:36px;font-size:14px;font-weight:500;letter-spacing:.07em}
+#lang {min-width:44px;font-size:14px;font-weight:500;letter-spacing:.07em}
 h1:lang(en) {letter-spacing:.06em;padding-left:.06em}
 .settings {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:16px;font-size:14px;color:#ccc}
 #switch {gap:5px}
@@ -83,15 +87,9 @@ body.night {background:linear-gradient(0deg,#0004,#000b 50%,#0008),url(night.web
   .brand svg {width:24px}
   nav {gap:2px;font-size:13px}
   #intro {gap:4px}
-  #volume {width:36px}
-}
-@media(max-height:440px) {
-  :root {--size:30vh}
-  header {padding-top:2px}
-  .stage {top:0}
 }
 
-.gaming {overflow:hidden;user-select:none}
+.gaming {overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .gaming header {pointer-events:none}
 .gaming nav button {pointer-events:auto}
 #relay {position:fixed;inset:0;background:linear-gradient(transparent 57%,#05050555 76%,#080808e8);color:#fff}
@@ -120,12 +118,30 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
   nav:lang(en) {font-size:12px}
   .gaming .brand:lang(en) svg {display:none}
   .gaming nav {gap:10px}
-  #lang {min-width:28px}
-  #volume {width:34px}
   .reply span:lang(en) {font-size:12px}
+  #send:lang(en) {font-size:13px;padding-inline:19px 23px;gap:8px}
+  nav {gap:1px}
+  #intro {padding-left:4px}
+}
+@media(max-width:345px) {
+  .brand:lang(en) svg {display:none}
+  .brand:lang(en) {font-size:11px}
+  header {padding-inline:4vw}
+  .gaming nav {gap:4px}
+}
+@media(max-height:540px) and (orientation:landscape) {
+  :root {--size:min(40dvh,32vw);--head:max(2px,env(safe-area-inset-top));--foot:max(3dvh,env(safe-area-inset-bottom))}
+  .stage {top:0}
+  .brand {font-size:14px;gap:8px}
+  .brand svg {width:26px}
+  nav {font-size:13px;gap:8px}
+  h1,h1:lang(en) {font-size:clamp(12px,3.5dvh,15px);margin:1.7dvh 0 3dvh}
+  #send,#send:lang(en) {padding-inline:16px 20px;font-size:12px;gap:7px}
+  #send svg {width:14px}
+  .status {font-size:11px;top:calc(100% + 5px)}
 }
 #relay>div {pointer-events:none;position:absolute;text-shadow:0 2px 8px #000}
-#hud {display:flex;align-items:end;justify-content:space-between;left:4.5vw;right:4.5vw;bottom:max(4vh,env(safe-area-inset-bottom));font-size:clamp(12px,1.7vh,16px);letter-spacing:.07em}
+#hud {display:flex;align-items:end;justify-content:space-between;inset:auto max(4.5vw,var(--side)) var(--foot);font-size:clamp(12px,1.7vh,16px);letter-spacing:.07em}
 #hud>div {transform:var(--slant);transform-origin:bottom}
 #distance {font-size:clamp(28px,5.6vh,58px);line-height:1;letter-spacing:.025em}
 #charge {display:flex;gap:6px;margin:9px 0 0 2px}
@@ -136,7 +152,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 #district {font-size:1.16em;letter-spacing:.11em}
 #best {color:#cdcdcd;font-size:.87em}
 #powers,#notice,#guide {display:flex;align-items:center;justify-content:center;left:0;right:0;gap:10px}
-#powers {bottom:max(5vh,env(safe-area-inset-bottom));font-size:clamp(12px,1.6vh,16px)}
+#powers {bottom:calc(var(--foot) + 1vh);font-size:clamp(12px,1.6vh,16px)}
 #powers b,#notice:not(:empty),#guide strong,#guide span {
   background:#0b0b0beb;transform:var(--slant);padding:6px 12px;letter-spacing:.06em;
 }
@@ -157,31 +173,47 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 #inventory div {display:flex;align-items:center;gap:1em;border-top:1px solid #444;padding:1.4vh 5px}
 #inventory span {color:#d8d8d8;margin-left:auto;font-size:.93em}
 #relay-help small {color:#bbb;font-size:clamp(11px,1.6vh,14px);max-width:min(80vw,410px);line-height:1.7}
-@media(max-width:680px) and (orientation:portrait){
+@media(max-width:880px) and (orientation:portrait){
  #guide {top:72%;gap:6px}
  #guide span {max-width:300px}
- #pause,#leave {min-width:40px}
  #hud {font-size:12px;left:5vw;right:6vw}
  #distance {font-size:clamp(22px,7.8vw,39px)}
- #powers {bottom:max(15vh,calc(env(safe-area-inset-bottom) + 76px));font-size:11px;gap:5px;flex-wrap:wrap}
- #powers b {gap:4px;padding:5px}
- #notice:not(:empty) {top:23%;font-size:14px}
- #notice:lang(en):not(:empty) {font-size:12px}
+ #powers {bottom:calc(var(--foot) + 70px);font-size:12px;gap:6px}
+ #powers b {gap:5px;padding:5px 7px}
+ #notice:not(:empty) {inset:max(calc(var(--head) + 49px),17.7dvh - 14px) 5vw auto 32vw;font-size:13px;max-width:63vw}
+ #notice:lang(en):not(:empty) {font-size:11px}
 }
 @media(max-width:380px){
  #inventory div {gap:.5em;padding-inline:0}
- #inventory span {font-size:10px}
- #powers b:lang(en) {font-size:9px}
+ #powers {font-size:11px}
 }
-@media(max-height:540px){
- #guide {top:70%;gap:4px}
- #guide span {max-width:60vw}
- #hud {font-size:11px;bottom:3vh}
+@media(max-width:880px),(max-height:540px){
+ #pause,#leave {min-width:44px}
+ #powers b:not(:only-child) span {display:none}
+ #powers b:not(:only-child) small {padding-left:0;border:none;color:white;font-size:1em}
+ #guide {top:58%;gap:5px}
+ #guide span {max-width:82vw}
+ #guide strong:lang(en) {font-size:clamp(14px,3.7vw,20px)}
+ #relay-help:not([hidden]) {padding:calc(var(--head) + 44px) var(--side) var(--foot);gap:3dvh}
+ #inventory {width:min(90%,400px)}
+ #inventory div {padding-block:clamp(6px,1.45dvh,12px)}
+}
+@media(max-height:540px) and (orientation:landscape){
+ #hud {font-size:11px}
+ #distance {font-size:clamp(20px,4.4vw,28px)}
+ #notice:not(:empty) {top:calc(var(--head) + 46px);font-size:11px;padding:4px 9px}
  #powers {font-size:10px;gap:4px}
  #powers b {padding:4px;gap:4px}
- #relay-help:not([hidden]) {padding-top:30px;gap:2vh}
- #inventory div {padding:.8vh}
- #relay-help small {max-width:78vw;font-size:10px}
+ #relay-help:not([hidden]) {gap:2dvh}
+ #inventory div {padding:.9dvh}
+ #relay-help small {max-width:86vw;font-size:11px}
+}
+@media(max-width:620px) and (orientation:landscape) {
+ #powers {bottom:calc(var(--foot) + 56px)}
+ #notice:not(:empty) {left:16vw;max-width:58vw}
+ #district {font-size:1em}
+ #region {font-size:10px}
+ #inventory span {font-size:11px}
 }
 
 /* 月前薄云、星芒与山城窗灯。 */
@@ -247,8 +279,25 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
   @keyframes appear {from{opacity:0}to{opacity:1}}
 }
 @media(max-width:480px) {
-  dialog {padding:28px 24px}
+  .about-content {padding:28px 24px}
   dialog h2 {font-size:24px}
   dialog p,.reply span {font-size:14px}
   .settings {margin-top:22px;padding-top:12px}
+}
+@media(max-height:650px) {
+  .about-content {padding:16px 24px}
+  dialog img {width:132px;margin-left:-9px}
+  dialog h2 {margin:10px 0;font-size:20px}
+  dialog p {font-size:14px;line-height:1.6;margin:9px 0}
+  .close {top:2px;right:4px}
+  .reply {margin-top:5px}
+  .reply span,.settings button {font-size:12px}
+  .settings {margin-top:12px;padding-top:6px}
+}
+@media(max-height:460px) and (orientation:landscape) {
+  .about-content {padding:10px 24px}
+  dialog h2 {display:inline-block;margin:2px 0 0 18px;vertical-align:top;font-size:16px}
+  dialog p {font-size:13px;line-height:1.5;margin:6px 0}
+  .settings {margin-top:4px;padding-top:0}
+  .reply {border-bottom:none}
 }
