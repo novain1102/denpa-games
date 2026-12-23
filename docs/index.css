@@ -41,7 +41,6 @@ h1 {font-size:clamp(16px,2.25vh,24px);font-weight:500;letter-spacing:.23em;margi
 #send>* {transform:skewX(9deg)}
 #send svg {width:18px}
 #send:active {translate:3px 3px;box-shadow:none}
-#send.busy path {d:path("M4 4H16V16H4Z")}
 .status {position:absolute;top:calc(100% + 14px);font-size:13px;letter-spacing:.1em;white-space:nowrap}
 .status:not(:empty){background:var(--night);padding:3px 9px}
 dialog {color:white;background:var(--night);padding:0;width:min(90vw,580px,100vw - 2 * var(--side) - 16px);border:1px solid var(--wire);overflow:hidden;max-height:none}

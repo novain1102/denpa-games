@@ -1,5 +1,5 @@
 // 飞行坐标以塔距和屏幕高度为单位，每次过塔只保留附近两段航线。
-(()=>{
+const enterRelay=(()=>{
   const horizon=createHorizon(), bg=scene.getContext('2d');
   const area=$('#relay'), canvas=$('#flight'), ctx=canvas.getContext('2d');
   const pause=$('#pause'), leave=$('#leave'), help=$('#relay-help');
@@ -347,7 +347,7 @@
       pace=mix(pace,boost?1.56:1,dt*5);
       travel=span*songTick;
       u+=dt/travel;
-      vy+=dt*(time-liftAt<.25?.90:.60);y+=vy*dt;
+      vy+=dt*(time-liftAt<4*songTick?1:.60);y+=vy*dt;
       if(y<.155){y=.155;vy=Math.max(0,vy)}
       if(y>.84){y=.84;finish(t('坠落','Fell'));return}
     }
@@ -369,10 +369,10 @@
       if(Math.hypot(dx/.145,dy/Math.max(.091,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾取弹高约 50%，约 250 毫秒到顶。连吃和靠近顶边只做形变，保留手动起跳。
+      // 拾星后半拍到顶，靠近顶边按剩余空间收力，连吃不叠加速度。
       pickAt=time;
-      if(y>.185&&vy>-.15&&time-liftAt>=.375){
-        vy=-.225;liftAt=time;
+      if(y>.185&&time-liftAt>=4*songTick){
+        vy=-Math.min(.33,Math.sqrt(2*(y-.16)));liftAt=time;
       }
       if(dropAt===null)collect(s);
       hud();
@@ -579,7 +579,7 @@
     const pitch=auto||!live?0:clamp(vy*.25,-.09,.13);
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
-    ctx.translate(x,z);ctx.scale(size/192,size/192);
+    ctx.translate(x,z-(auto?size*.22*lift:0));ctx.scale(size/192,size/192);
     ctx.rotate(Math.max(Math.PI/30-tilt,pitch-.095*hop-.08*block-.076*lift));
     ctx.transform(1,0,-Math.tan(tilt),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
@@ -762,11 +762,6 @@
     }
     vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
   }
-  let sent=0;
-  video.addEventListener('ended',()=>{
-    if(++sent!==3)return;
-    sent=0;enter();
-  });
   window.addEventListener('pagehide',remember);
   leave.onclick=exitGame;
   $('#retry').onclick=()=>{canvas.focus({preventScroll:true});input()};
@@ -776,7 +771,7 @@
   });
   canvas.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();canvas.focus({preventScroll:true});input()}};
   document.addEventListener('keydown',e=>{
-    if(mode==='off')return;
+    if(mode==='off'||e.defaultPrevented)return;
     if(e.repeat){if(e.code==='Space')e.preventDefault();return}
     if(e.key==='Escape'){exitGame();return}
     if(e.code==='KeyP'){togglePause();return}
@@ -786,4 +781,5 @@
   window.addEventListener('resize',()=>{if(mode!=='off'){fit();draw()}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='flight'&&!paused)togglePause()});
   less.addEventListener('change',()=>{if(mode==='ready'||mode==='over')resume()});
+  return enter;
 })();

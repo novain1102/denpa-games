@@ -50,7 +50,6 @@ h1 {font-size:clamp(16px,2.25vh,24px);font-weight:500;letter-spacing:.23em;margi
 #send>* {transform:skewX(9deg)}
 #send svg {width:18px}
 #send:active {translate:3px 3px;box-shadow:none}
-#send.busy path {d:path("M4 4H16V16H4Z")}
 .status {position:absolute;top:calc(100% + 14px);font-size:13px;letter-spacing:.1em;white-space:nowrap}
 .status:not(:empty){background:var(--night);padding:3px 9px}
 dialog {color:white;background:var(--night);padding:0;width:min(90vw,580px,100vw - 2 * var(--side) - 16px);border:1px solid var(--wire);overflow:hidden;max-height:none}
@@ -635,7 +634,7 @@ const words={
     studio:'我们是一支来自中国的游戏创作团队，也做电子音乐。',
     story:'最初，是通关后舍不得按掉的片尾，是摘下耳机又想再听一遍的旋律。',
     reply:'我们循着那份喜欢，各自走了很远。直到有一天，听见有人轻轻哼出了下一句。',
-    listen:'听听鼓机猫的回应',send:'发送信号',stop:'停止播放',sending:'正在发送…',received:'收到回应。',error:'播放失败，请重试。',
+    listen:'听听鼓机猫的回应',send:'发送信号',received:'收到回应。',
     sound:'声音',close:'关闭',full:'全屏',exit:'退出全屏',switch:'切换场景',night:'夜间信号',moon:'月下电塔',lang:'Switch to English'
   },
   en:{
@@ -643,7 +642,7 @@ const words={
     studio:'We’re a game studio based in China. We make electronic music, too.',
     story:'It started with the credits we couldn’t bring ourselves to skip, and a melody we put our headphones back on to hear one more time.',
     reply:'We each followed that sound a long way. Then one day, someone else hummed the next few notes.',
-    listen:'Hear the drum machine cat',send:'Send signal',stop:'Stop',sending:'Sending…',received:'Signal received.',error:'Playback failed. Try again.',
+    listen:'Hear the drum machine cat',send:'Send signal',received:'Signal received.',
     sound:'Sound',close:'Close',full:'Full screen',exit:'Exit full screen',switch:'Switch scene',night:'Night Signal',moon:'Moonlit Towers',lang:'切换到中文'
   }
 };
@@ -667,7 +666,7 @@ function translate(){
   $('#lang').textContent=lang==='zh'?'EN':'中';
   $('#scene-name').textContent=text(valley?'night':'moon');
   $('#full').textContent=text(document.fullscreenElement?'exit':'full');
-  $('#send span').textContent=text(video.paused?'send':'stop');
+  $('#send span').textContent=text('send');
   message(label);
 }
 function resize(){
@@ -709,7 +708,7 @@ function animate(){
       pen.fillRect(start+side*room*.78*(side<0?phase:1-phase),y,side*room*.18,1);
     }
   }
-  message(t<2.5?'sending':'received');
+  message(t<2.5?'':'received');
   frame=requestAnimationFrame(animate);
 }
 function reset(){
@@ -717,29 +716,27 @@ function reset(){
   cancelAnimationFrame(frame);
   pen.clearRect(0,0,echo.width,echo.height);
   video.parentElement.classList.remove('playing');
-  button.classList.remove('busy');
-  $('#send span').textContent=text('send');
   message('');
 }
-async function play(){
-  if(!video.paused){reset();return}
-  video.currentTime=0;
-  try{
-    soundtrack.start();
-    await video.play();
-    if(video.paused)return;
-    if(!less.matches)video.parentElement.classList.add('playing');
-    button.classList.add('busy');
-    $('#send span').textContent=text('stop');
-    animate();
-  }catch(error){
-    if(error.name!=='AbortError'){reset();message('error')}
+let sent=0;
+function play(){
+  soundtrack.signal();
+  if(++sent===3){
+    sent=0;enterRelay();return;
   }
+  video.currentTime=0;
+  video.play().catch(error=>{if(error.name!=='AbortError')reset()});
 }
-video.muted=read('muted')==='true';
+video.muted=true;
 volume.setAttribute('aria-pressed','false');
 setScene();
 window.addEventListener('resize',resize);
+video.addEventListener('playing',()=>{
+  if(video.paused)return;
+  cancelAnimationFrame(frame);
+  if(!less.matches)video.parentElement.classList.add('playing');
+  animate();
+});
 video.addEventListener('ended',reset);
 button.onclick=play;
 $('#lang').onclick=()=>{lang=lang==='zh'?'en':'zh';save('lang',lang);translate()};
@@ -876,24 +873,24 @@ function createScore(c){
     s.buffer=buf;s.playbackRate.value=pitch;s.connect(gain(bus,amp));s.start(at);
   }
   // 一枚圆底鼓，一次短促的拍击和一把闭镲。短底鼓先落，低音随后接过尾音。
-  const kick=sample(.31,t=>{
-    const phi=tau*(50*t+2.12*(1-Math.exp(-51*t))+.29*(1-Math.exp(-315*t)));
-    return Math.tanh(1.54*Math.sin(phi))*Math.exp(-t*(10+22*t))+.15*rand()*Math.exp(-530*t);
+  const kick=sample(.21,t=>{
+    const phi=tau*(55*t+1.83*(1-Math.exp(-61*t))+.37*(1-Math.exp(-410*t)));
+    const click=Math.sin(tau*(1320*t+2.2*(1-Math.exp(-690*t))))*Math.exp(-480*t);
+    return .92*Math.tanh(1.25*Math.sin(phi))*Math.exp(-t*(14+47*t))+.28*click;
   });
   let low=0;
   const high=()=>{const r=rand();low+=.54*(r-low);return r-low};
-  const snap=sample(.21,t=>{
-    const body=Math.sin(tau*(198*t+.45*(1-Math.exp(-119*t))))*Math.exp(-t*42);
-    const air=.25*rand()+.385*high();
-    return .54*body+.145*Math.sin(tau*341*t)*Math.exp(-t*53)+air*(Math.exp(-t*32)*.71+Math.exp(-t*56-(t%.010)*178)*.58);
+  const snap=sample(.13,t=>{
+    const body=Math.sin(tau*(316*t+.41*(1-Math.exp(-142*t))))*Math.exp(-t*62);
+    return .39*body+.21*Math.sin(tau*1240*t)*Math.exp(-t*104)+.58*high()*Math.exp(-t*48);
   });
   const hat=sample(.099,t=>high()*Math.exp(-56*t));
   const rim=sample(.07,t=>(Math.sin(tau*786*t)+.42*Math.sin(tau*1850*t)+.86*high())*Math.exp(-88*t));
   const air=sample(1.62,t=>rand()*(1-Math.exp(-22*t)));
   const snare=sample(.24,t=>{
-    const shell=Math.sin(tau*(179*t+.74*(1-Math.exp(-108*t))))*Math.exp(-t*26);
-    const wash=(.34*rand()+.33*high())*(.51+.52*Math.exp(-t*36-(t%.009)*235));
-    return .62*shell+wash*Math.exp(-t*18);
+    const shell=Math.sin(tau*(216*t+.66*(1-Math.exp(-131*t))))*Math.exp(-t*37);
+    const wash=(.24*rand()+.48*high())*(.61+.48*Math.exp(-t*36-(t%.009)*235));
+    return .43*shell+wash*Math.exp(-t*22);
   });
   function table(...levels){
     return c.createPeriodicWave(new Float32Array(levels.length+1),new Float32Array([0,...levels]));
@@ -914,15 +911,15 @@ function createScore(c){
   function bass(at,n,d,accent=false,drive=0,drop=false){
     const len=d*unit,amp=gain(bus,0),g=amp.gain;
     const range=(accent?368:192)+drive*(drop?600:370);
-    const f=filter(amp,'lowpass',range,1.05+drive*(drop?2.7:1.5));
+    const f=filter(amp,'lowpass',range,1.05+drive*(drop?1.9:1.5));
     f.frequency.exponentialRampToValueAtTime(94+drive*94,at+len*.68);
     g.setValueAtTime(0,at);g.linearRampToValueAtTime((accent?.38:.32)+drive*.038,at+.021);
     g.linearRampToValueAtTime(.25,at+len*.65);g.linearRampToValueAtTime(0,at+len);
     osc(round,n,0,f,at,len);
     if(drop){
       // 与主低音共用包络；只拉开中频的宽度，低频保持居中。
-      const body=filter(gain(amp,.87),'bandpass',accent?590:342,1.84);
-      body.frequency.exponentialRampToValueAtTime(162,at+len*.84);
+      const body=filter(gain(amp,.66),'bandpass',accent?720:470,1.84);
+      body.frequency.exponentialRampToValueAtTime(320,at+len*.84);
       for(const dir of [-1,1])osc(silk,n+12,dir*18,side(body,dir*.69),at,len);
     }
   }
@@ -1034,8 +1031,16 @@ function createScore(c){
     g.exponentialRampToValueAtTime(level*.12,at+len*.78);
     g.exponentialRampToValueAtTime(.00002,at+len);
   }
-  const muffled=sample(.33,t=>.86*Math.sin(tau*(55*t+1.04*(1-Math.exp(-51*t))))*Math.exp(-11*t));
-  const brush=sample(.18,t=>(.45*Math.sin(tau*171*t)+.16*rand())*Math.exp(-t*29));
+  const muffled=sample(.22,t=>.74*Math.sin(tau*(61*t+1.08*(1-Math.exp(-63*t))))*Math.exp(-17*t));
+  // 短促的失锁、回扫和余响。只在按下发送时触发一次。
+  const burst=sample(.144,t=>{
+    const u=t<.034?t:t<.061?t-.034:t-.061;
+    const len=t<.034?.022:t<.061?.012:.083;
+    if(u>=len)return 0;
+    const scan=Math.sin(tau*(610*u+6.4*(1-Math.exp(-204*u))));
+    const gate=Math.min(1,u*1500,(len-u)*500)*Math.exp(-u*39);
+    return gate*(.58*scan+.42*rand())*(t<.034?1:t<.061?.54:.74);
+  });
   function home(step,at){
     const bar=(step>>4)%16,k=step%16,i=bar%8;
     const [root,...chord]=voicings[i];
@@ -1050,10 +1055,7 @@ function createScore(c){
         osc(felt,root,0,a,at,3.4);
       }
     }
-    if(bar>=2&&bar<15){
-      if(!k||k===11&&bar%4===2)play(muffled,off,k?.087:.139);
-      if(k===8)play(brush,off+.027,.131,.9);
-    }
+    if(bar>=2&&bar<15&&(!k||k===11&&bar%4===2))play(muffled,off,k?.087:.139);
     for(const [slot,pitch] of (bar<8?windows:reprise)[i]){
       if(slot!==k)continue;
       piano(off,pitch,1.86,.099,.16);
@@ -1083,12 +1085,14 @@ function createScore(c){
         bass(at+.086,root,bar===8?11.6:6.33,true,.41+.11*(bar-8),true);
       if(bar===11){
         if(k===6){breath(at,unit*7.8,true);swell(at,69,unit*7.85)}
-        if([4,8,10,11,12,13].includes(k))play(snap,at,.10+k*.017,1.13);
+        if([6,9,10,11,12,13].includes(k))play(snap,at,.10+k*.017,1.13);
       }else if(k===4&&bar!==8||k===12)play(snare,at,bar===8?.206:.36);
       return;
     }
     if(bar===7&&k>=11||bar===15&&k>=12)return;
-    if(k%4===2)play(snare,at,k%8===6?.46:.284,k%8===6?1:1.07);
+    // 主军鼓落在每组的后半，隔小节才用轻拍回应。
+    if(k%8===6)play(snare,at,.47);
+    else if(k%8===2&&bar%2)play(snap,at,.175);
     if(k===1||k===9)bass(at,root,bar===15&&k===9?6.2:k===9&&bar%2?2.64:3.66,true,k===1?1.25:.84,true);
     if(k===6||k===14)bass(at,root+(k===14&&bar%2===0?12:0),1.63,false,.85,true);
   }
@@ -1126,7 +1130,7 @@ function createScore(c){
       const light=first&&bar<2;
       if(open?k%4===0:k===0||k===10&&!light)
         play(kick,at,k===0?.645:.464);
-      if(k===4||k===12&&!light)play(snap,at,.32);
+      if(!open&&(k===4||k===12&&!light))play(snap,at,.32);
       // 闭镲只作开场的两小节引子。后半段由军鼓独自把密度推上去。
       if(first&&!light&&k%4===2)play(hat,at,k===6?.123:.085,.87);
       if(open&&k%4===2)play(snap,at,.045+.008*((bar-6)*16+k),1.14);
@@ -1166,7 +1170,7 @@ function createScore(c){
     else if(target!=null&&position<=target+.36)play(rim,now+wait,name==='star'?.06:.106,hz(n)/523);
     return wait;
   }
-  return {beat,home,cue,cut,master};
+  return {beat,home,cue,cut,master,signal:at=>play(burst,at,.16)};
 }
 
 // 试听与实际飞行共用整首曲子，起飞从第一拍开始。
@@ -1182,6 +1186,7 @@ function recordStep(score,i,at){
 
 const soundtrack=(()=>{
   let context,score,timer,sleep,origin=0,step=0,paused=false,clock=null;
+  let muted=read('muted')==='true';
   function schedule(){
     const now=context.currentTime,tick=clock?songTick:homeTick;
     // 后台或主线程卡顿时跳过已经错过的拍，不把它们挤在同一帧重放。
@@ -1200,8 +1205,8 @@ const soundtrack=(()=>{
   }
   function sync(){
     if(!context)return;
-    const quiet=video.muted||document.hidden||paused||!video.paused;
-    clearTimeout(sleep);clearInterval(timer);
+    const quiet=muted||document.hidden||paused;
+    clearTimeout(sleep);clearInterval(timer);timer=0;
     score.master.gain.setTargetAtTime(quiet?0:.82,context.currentTime,quiet?.012:.05);
     if(quiet){
       sleep=setTimeout(()=>context.suspend(),85);
@@ -1211,27 +1216,29 @@ const soundtrack=(()=>{
     }
   }
   function start(){
-    if(video.muted)return;
+    if(muted||!window.AudioContext)return;
     volume.setAttribute('aria-pressed','true');
-    if(!window.AudioContext)return;
+    if(timer&&context.state==='running')return;
     if(!context){
       context=new AudioContext();score=createScore(context);origin=context.currentTime+.035;
     }
     sync();
   }
   volume.addEventListener('click',()=>{
-    video.muted=volume.getAttribute('aria-pressed')==='true';
-    save('muted',video.muted);
-    if(video.muted){volume.setAttribute('aria-pressed','false');sync()}
+    muted=volume.getAttribute('aria-pressed')==='true';
+    save('muted',muted);
+    if(muted){volume.setAttribute('aria-pressed','false');sync()}
     else start();
   });
-  video.addEventListener('play',sync);
-  video.addEventListener('pause',sync);
   document.addEventListener('visibilitychange',sync);
   return {
     start,
+    signal(){
+      start();
+      if(score&&!muted&&!document.hidden)score.signal(context.currentTime);
+    },
     position(){
-      if(!context||video.muted||context.state!=='running')return null;
+      if(!context||muted||context.state!=='running')return null;
       return context.currentTime-origin;
     },
     fly(gameClock){
@@ -1242,7 +1249,7 @@ const soundtrack=(()=>{
     },
     pause(on){paused=on;sync()},
     cue(name,n,target){
-      if(!score||paused||video.muted)return 0;
+      if(!score||paused||muted)return 0;
       const now=context.currentTime,position=(now-origin)/songTick;
       const tick=position%roundSteps;
       if(tick>=runSteps-16&&tick<runSteps+dropSteps)return 0;
@@ -1540,7 +1547,7 @@ function createHorizon(){
 }
 </script>
 <script>// 飞行坐标以塔距和屏幕高度为单位，每次过塔只保留附近两段航线。
-(()=>{
+const enterRelay=(()=>{
   const horizon=createHorizon(), bg=scene.getContext('2d');
   const area=$('#relay'), canvas=$('#flight'), ctx=canvas.getContext('2d');
   const pause=$('#pause'), leave=$('#leave'), help=$('#relay-help');
@@ -1888,7 +1895,7 @@ function createHorizon(){
       pace=mix(pace,boost?1.56:1,dt*5);
       travel=span*songTick;
       u+=dt/travel;
-      vy+=dt*(time-liftAt<.25?.90:.60);y+=vy*dt;
+      vy+=dt*(time-liftAt<4*songTick?1:.60);y+=vy*dt;
       if(y<.155){y=.155;vy=Math.max(0,vy)}
       if(y>.84){y=.84;finish(t('坠落','Fell'));return}
     }
@@ -1910,10 +1917,10 @@ function createHorizon(){
       if(Math.hypot(dx/.145,dy/Math.max(.091,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾取弹高约 50%，约 250 毫秒到顶。连吃和靠近顶边只做形变，保留手动起跳。
+      // 拾星后半拍到顶，靠近顶边按剩余空间收力，连吃不叠加速度。
       pickAt=time;
-      if(y>.185&&vy>-.15&&time-liftAt>=.375){
-        vy=-.225;liftAt=time;
+      if(y>.185&&time-liftAt>=4*songTick){
+        vy=-Math.min(.33,Math.sqrt(2*(y-.16)));liftAt=time;
       }
       if(dropAt===null)collect(s);
       hud();
@@ -2120,7 +2127,7 @@ function createHorizon(){
     const pitch=auto||!live?0:clamp(vy*.25,-.09,.13);
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
-    ctx.translate(x,z);ctx.scale(size/192,size/192);
+    ctx.translate(x,z-(auto?size*.22*lift:0));ctx.scale(size/192,size/192);
     ctx.rotate(Math.max(Math.PI/30-tilt,pitch-.095*hop-.08*block-.076*lift));
     ctx.transform(1,0,-Math.tan(tilt),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
@@ -2303,11 +2310,6 @@ function createHorizon(){
     }
     vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
   }
-  let sent=0;
-  video.addEventListener('ended',()=>{
-    if(++sent!==3)return;
-    sent=0;enter();
-  });
   window.addEventListener('pagehide',remember);
   leave.onclick=exitGame;
   $('#retry').onclick=()=>{canvas.focus({preventScroll:true});input()};
@@ -2317,7 +2319,7 @@ function createHorizon(){
   });
   canvas.onpointerdown=e=>{if(e.isPrimary&&e.button===0){e.preventDefault();canvas.focus({preventScroll:true});input()}};
   document.addEventListener('keydown',e=>{
-    if(mode==='off')return;
+    if(mode==='off'||e.defaultPrevented)return;
     if(e.repeat){if(e.code==='Space')e.preventDefault();return}
     if(e.key==='Escape'){exitGame();return}
     if(e.code==='KeyP'){togglePause();return}
@@ -2327,6 +2329,7 @@ function createHorizon(){
   window.addEventListener('resize',()=>{if(mode!=='off'){fit();draw()}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='flight'&&!paused)togglePause()});
   less.addEventListener('change',()=>{if(mode==='ready'||mode==='over')resume()});
+  return enter;
 })();
 </script></body>
 </html>

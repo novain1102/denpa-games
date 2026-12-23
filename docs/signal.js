@@ -7,7 +7,7 @@ const words={
     studio:'我们是一支来自中国的游戏创作团队，也做电子音乐。',
     story:'最初，是通关后舍不得按掉的片尾，是摘下耳机又想再听一遍的旋律。',
     reply:'我们循着那份喜欢，各自走了很远。直到有一天，听见有人轻轻哼出了下一句。',
-    listen:'听听鼓机猫的回应',send:'发送信号',stop:'停止播放',sending:'正在发送…',received:'收到回应。',error:'播放失败，请重试。',
+    listen:'听听鼓机猫的回应',send:'发送信号',received:'收到回应。',
     sound:'声音',close:'关闭',full:'全屏',exit:'退出全屏',switch:'切换场景',night:'夜间信号',moon:'月下电塔',lang:'Switch to English'
   },
   en:{
@@ -15,7 +15,7 @@ const words={
     studio:'We’re a game studio based in China. We make electronic music, too.',
     story:'It started with the credits we couldn’t bring ourselves to skip, and a melody we put our headphones back on to hear one more time.',
     reply:'We each followed that sound a long way. Then one day, someone else hummed the next few notes.',
-    listen:'Hear the drum machine cat',send:'Send signal',stop:'Stop',sending:'Sending…',received:'Signal received.',error:'Playback failed. Try again.',
+    listen:'Hear the drum machine cat',send:'Send signal',received:'Signal received.',
     sound:'Sound',close:'Close',full:'Full screen',exit:'Exit full screen',switch:'Switch scene',night:'Night Signal',moon:'Moonlit Towers',lang:'切换到中文'
   }
 };
@@ -39,7 +39,7 @@ function translate(){
   $('#lang').textContent=lang==='zh'?'EN':'中';
   $('#scene-name').textContent=text(valley?'night':'moon');
   $('#full').textContent=text(document.fullscreenElement?'exit':'full');
-  $('#send span').textContent=text(video.paused?'send':'stop');
+  $('#send span').textContent=text('send');
   message(label);
 }
 function resize(){
@@ -81,7 +81,7 @@ function animate(){
       pen.fillRect(start+side*room*.78*(side<0?phase:1-phase),y,side*room*.18,1);
     }
   }
-  message(t<2.5?'sending':'received');
+  message(t<2.5?'':'received');
   frame=requestAnimationFrame(animate);
 }
 function reset(){
@@ -89,29 +89,27 @@ function reset(){
   cancelAnimationFrame(frame);
   pen.clearRect(0,0,echo.width,echo.height);
   video.parentElement.classList.remove('playing');
-  button.classList.remove('busy');
-  $('#send span').textContent=text('send');
   message('');
 }
-async function play(){
-  if(!video.paused){reset();return}
-  video.currentTime=0;
-  try{
-    soundtrack.start();
-    await video.play();
-    if(video.paused)return;
-    if(!less.matches)video.parentElement.classList.add('playing');
-    button.classList.add('busy');
-    $('#send span').textContent=text('stop');
-    animate();
-  }catch(error){
-    if(error.name!=='AbortError'){reset();message('error')}
+let sent=0;
+function play(){
+  soundtrack.signal();
+  if(++sent===3){
+    sent=0;enterRelay();return;
   }
+  video.currentTime=0;
+  video.play().catch(error=>{if(error.name!=='AbortError')reset()});
 }
-video.muted=read('muted')==='true';
+video.muted=true;
 volume.setAttribute('aria-pressed','false');
 setScene();
 window.addEventListener('resize',resize);
+video.addEventListener('playing',()=>{
+  if(video.paused)return;
+  cancelAnimationFrame(frame);
+  if(!less.matches)video.parentElement.classList.add('playing');
+  animate();
+});
 video.addEventListener('ended',reset);
 button.onclick=play;
 $('#lang').onclick=()=>{lang=lang==='zh'?'en':'zh';save('lang',lang);translate()};
