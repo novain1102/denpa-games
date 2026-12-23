@@ -1,5 +1,5 @@
 // 《月下接力》· 90 BPM / 4/4 拍。飞行时钟每格是一个三十二分音符。
-const songTick=1/12,runSteps=8*32,dropSteps=8*32,roundSteps=runSteps+dropSteps,dropSeconds=dropSteps*songTick;
+const songTick=1/12,homeTick=60/72/4,runSteps=16*32,dropSteps=16*32,roundSteps=runSteps+dropSteps+8*32,dropSeconds=dropSteps*songTick;
 
 // 主旋律按十六分音符书写。每个音写入起点、音高、长度，标记同时指定道具与星星的位置。
 const verse=[
@@ -27,16 +27,54 @@ const opening=[
   [[0,67,2.5],[3,69,1.5],[5,70,4],[10,74,2.8],[13,69,2.8]],
   [[1,72,2.6],[5,69,3.8],[10,67,2.3],[13,64,2.4]]
 ];
-// A 的两个小节共用同一组切分。第三句拉长高音，最后一句原调返回。
+// DROP 每四小节一句。先给出动机，移高回答，半速留白，最后从 C 落回 Dm。
+const call=[[0,74,2.48],[3,69,1.42],[5,72,1.35],[7,74,3.58],[12,69,2.88]];
+const reply=[[0,65,2.42],[3,69,1.46],[5,72,3],[9,69,1.48],[11,74,4.05]];
 const refrain=[
-  [[0,74,2.48],[3,69,1.42],[5,72,1.35],[7,74,3.58],[12,69,2.88]],
-  [[0,65,2.42],[3,69,1.46],[5,72,3],[9,69,1.48],[11,74,4.05]],
-  [[0,70,4.7],[6,74,1.6],[8,77,5.7]],
-  [[0,76,2.35],[3,74,1.4],[5,72,3.95],[10,67,1.4],[12,69,1.58]]
+  call,reply,
+  [[0,70,2.55],[3,67,1.48],[5,69,1.5],[7,70,3.65],[12,74,2.9]],
+  [[0,72,4.5],[6,67,1.5],[8,64,2.55],[11,67,1.5],[13,69,1.75]],
+  call,
+  [[0,65,2.42],[3,69,1.5],[5,72,2.7],[9,74,1.45],[11,77,4.14]],
+  [[0,76,2.48],[3,72,1.46],[5,69,1.6],[7,72,3.6],[12,69,2.8]],
+  [[0,67,2.6],[3,64,1.5],[5,69,5.9]],
+  [[0,70,6.5],[8,74,6.35]],
+  [[0,76,4.7],[6,74,1.45],[8,72,5.65]],
+  [[0,69,2.88],[4,72,2.75],[8,74,5.5]],
+  [[0,72,2.3],[3,69,2.1],[6,67,1.48],[8,69,3.6]],
+  call,reply,
+  [[0,76,2.42],[3,74,1.46],[5,72,1.45],[7,67,2.55],[10,69,1.45],[12,72,3.2]],
+  [[0,74,4.6],[6,69,1.49],[8,72,1.95],[11,74,10.3]]
 ];
-const refrainBars=[0,1,0,1,2,3,0,1];
-const dropKicks=refrainBars.map(part=>part>=2?[0,8]:[0,5,8,13]);
+const harmony=[0,1,2,4, 0,1,5,3, 1,4,0,3, 0,1,4,0];
+const dropKicks=refrain.map((_,i)=>{
+  if(i===8)return [0];
+  if(i===9||i===10)return [0,8];
+  if(i===11)return [0,4,8];
+  return i%4===3?[0,5,8]:[0,5,8,13];
+});
+const landing=[
+  [[5,69,3.8],[10,65,2.7],[13,69,2.1]],
+  [[0,65,3.2],[5,69,2],[8,72,4],[13,69,2.3]],
+  [[0,67,3.4],[5,70,2.2],[10,69,3.9]],
+  [[1,64,3.2],[7,67,2],[10,69,4.8]]
+];
 const ending=[opening[0],[[0,65,3.5],[5,62,6.4]],[[0,67,2.2],[3,69,1.6],[5,72,5]],[[0,74,9]]];
+
+// 前奏与尾声的拾取点只引用旋律的落点，两个小节经过一座塔。
+function quietRow(a,b,slots){
+  return {quiet:true,stars:slots.map(k=>[2*k,(k<16?a:b).find(note=>note[0]===k%16)[1]])};
+}
+const quietChart=[
+  quietRow(landing[0],landing[1],[5,13,21,29]),
+  quietRow(landing[2],landing[3],[5,10,17,26]),
+  quietRow(ending[0],ending[1],[5,12,21]),
+  quietRow(ending[2],ending[3],[5,16]),
+  quietRow(opening[0],opening[1],[5,16,21]),
+  quietRow(opening[2],opening[3],[5,13,21]),
+  quietRow(opening[0],opening[1],[5,12,21,28]),
+  quietRow(opening[2],opening[3],[5,13,21,29])
+];
 
 function createScore(c){
   const rate=c.sampleRate,tau=2*Math.PI,hz=n=>440*2**((n-69)/12);
@@ -65,8 +103,8 @@ function createScore(c){
   room.buffer=sample(2.78,t=>t<.032?0:rand()*Math.min(1,(t-.032)*33)*Math.exp(-2.62*(t-.032)),2);
   room.connect(filter(filter(gain(mix,.465),'lowpass',4500),'highpass',320));
   let bus=gain(mix),send=gain(room);
-  function cut(){
-    for(const v of [bus,send])v.gain.setTargetAtTime(0,c.currentTime,.012);
+  function cut(fade){
+    for(const v of [bus,send])v.gain.setTargetAtTime(0,c.currentTime,fade);
     bus=gain(mix);send=gain(room);
   }
   function play(buf,at,amp,pitch=1){
@@ -179,7 +217,8 @@ function createScore(c){
     [34,53,62], // Bb
     [31,58,62], // Gm
     [33,55,60], // Am
-    [36,52,55]  // C
+    [36,52,55], // C
+    [29,57,60]  // F
   ];
   function breath(at,length,up){
     const src=c.createBufferSource(),a=gain(bus,0),g=a.gain;
@@ -202,85 +241,153 @@ function createScore(c){
     osc(silk,n,-4,side(f,-.74),at,length);
     osc(silk,n,4,side(f,.74),at,length);
   }
-  // 八小节分成 A A B A。A 用双倍速度的两步鼓，B 切到半速鼓感，收空一拍引回 A。
-  function chorus(bar,k,root,at){
-    const bridge=refrainBars[bar]>=2,rest=bar===5&&k>=12;
-    if(rest){
-      if(k===12||k===14)play(snap,at,k===12?.26:.19,1.16);
-      return;
+  // 首页《窗灯》。72 BPM 的十六分格，电钢琴与低音各自留出换气的位置。
+  const tine=table(1,.24,.074,.018,.041),felt=table(1,.32,.083);
+  const voicings=[
+    [38,54,57,61,64],[37,52,57,59,64],[35,50,54,57,61],[33,52,59,61,64],
+    [31,50,54,57,59],[30,49,52,57,61],[28,50,55,59,62],[33,49,55,59,62]
+  ];
+  const windows=[
+    [[6,69],[9,71],[12,76]], [[7,73],[10,71]], [[2,69],[7,66],[12,64]], [],
+    [[6,66],[9,69],[12,71]], [[5,69],[10,64]], [[3,67],[8,66],[11,62]], [[6,64]]
+  ];
+  const reprise=[
+    [[3,66],[6,69],[11,76]], [[4,73],[7,71],[12,64]], [[2,66],[9,69]], [[6,64],[10,61]],
+    [[5,69],[9,71],[12,78]], [[3,76],[7,73],[10,69]], [[6,67],[11,66]], []
+  ];
+  function piano(at,n,len,level,pan){
+    const out=gain(side(bus,pan),0),g=out.gain;
+    out.connect(send);
+    const f=hz(n),s=osc(tine,n,pan*6,out,at,len);
+    // 一点点音高漂移和渐暗的击弦声。
+    s.detune.linearRampToValueAtTime(-pan*7-3,at+len);
+    const index=gain(s.frequency);
+    index.gain.setValueAtTime(f*.47,at);
+    index.gain.exponentialRampToValueAtTime(.01,at+.37);
+    osc(felt,n+12,4,index,at,.38);
+    g.setValueAtTime(0,at);g.linearRampToValueAtTime(level,at+.015);
+    g.exponentialRampToValueAtTime(level*.58,at+.16);
+    g.exponentialRampToValueAtTime(level*.12,at+len*.78);
+    g.exponentialRampToValueAtTime(.00002,at+len);
+  }
+  const muffled=sample(.33,t=>.86*Math.sin(tau*(55*t+1.04*(1-Math.exp(-51*t))))*Math.exp(-11*t));
+  const brush=sample(.18,t=>(.45*Math.sin(tau*171*t)+.16*rand())*Math.exp(-t*29));
+  function home(step,at){
+    const bar=(step>>4)%16,k=step%16,i=bar%8;
+    const [root,...chord]=voicings[i];
+    const off=at+(k%2?.022:0);
+    if(k===0||k===10&&(i===1||i===4||i===6)){
+      const len=k===0?3.56:1.23;
+      chord.forEach((n,j)=>piano(off+.014*j,n,len,k===0?.068:.036,(j-1.5)*.29));
+      if(k===0){
+        const a=gain(bus,0),g=a.gain;
+        g.setValueAtTime(0,at);g.linearRampToValueAtTime(.151,at+.136);
+        g.exponentialRampToValueAtTime(.0001,at+3.4);
+        osc(felt,root,0,a,at,3.4);
+      }
     }
-    if(dropKicks[bar].includes(k))
-      play(kick,at,k%8===0?.74:.56);
-    if(bridge?k===4||k===12:k%4===2)
-      play(snare,at,bridge?.51:k%8===6?.46:.284,k%8===6||bridge?1:1.07);
-    if(bridge){
-      if(k===0||k===8)bass(at+.086,root,bar===5&&k===8?2.88:6.33,true,.67,true);
-    }else{
-      if(k===1||k===9)bass(at,root,k===9&&bar%2?2.64:3.66,true,k===1?1.25:.84,true);
-      if(k===6||k===14)bass(at,root+(k===14&&bar%2===0?12:0),1.63,false,.85,true);
+    if(bar>=2&&bar<15){
+      if(!k||k===11&&bar%4===2)play(muffled,off,k?.087:.139);
+      if(k===8)play(brush,off+.027,.131,.9);
+    }
+    for(const [slot,pitch] of (bar<8?windows:reprise)[i]){
+      if(slot!==k)continue;
+      piano(off,pitch,1.86,.099,.16);
+      piano(off+homeTick*3,pitch,1.3,.021,-.58);
     }
   }
-  function beat(step,at,section,take=0){
+  // 最后一声 D 跨过小节线。低音从切分回到长音，军鼓退到半速，再交给拨音。
+  function release(bar,k,at,root){
+    if(k===0){
+      if(bar<3)play(kick,at,[.56,.45,.31][bar]);
+      bass(at+.09,root,bar===0?6.8:bar===1?7.5:9.4,false,[.58,.28,.08,0][bar]);
+    }
+    if(!bar){
+      if(k===5||k===8)play(kick,at,.36);
+      if(k===9)bass(at,root,4.38,false,.36);
+      if(k===2||k===6||k===12)play(snare,at,k===6?.29:.19,.96);
+    }else if(bar===1){
+      if(k===4||k===12)play(snap,at,k===4?.22:.145,.94);
+      if(k===10)bass(at,root,3.72,false,.14);
+    }else if(bar===2&&k===8)play(snap,at,.116,.87);
+  }
+  function chorus(bar,k,root,at){
+    const half=bar>=8&&bar<12;
+    if(dropKicks[bar].includes(k))play(kick,at,half?.54:k%8===0?.74:.56);
+    if(half){
+      if(k===0||k===8&&bar!==8&&bar!==11)
+        bass(at+.086,root,bar===8?11.6:6.33,true,.41+.11*(bar-8),true);
+      if(bar===11){
+        if(k===6){breath(at,unit*7.8,true);swell(at,69,unit*7.85)}
+        if([4,8,10,11,12,13].includes(k))play(snap,at,.10+k*.017,1.13);
+      }else if(k===4&&bar!==8||k===12)play(snare,at,bar===8?.206:.36);
+      return;
+    }
+    if(bar===7&&k>=11||bar===15&&k>=12)return;
+    if(k%4===2)play(snare,at,k%8===6?.46:.284,k%8===6?1:1.07);
+    if(k===1||k===9)bass(at,root,bar===15&&k===9?6.2:k===9&&bar%2?2.64:3.66,true,k===1?1.25:.84,true);
+    if(k===6||k===14)bass(at,root+(k===14&&bar%2===0?12:0),1.63,false,.85,true);
+  }
+  function beat(step,at,section){
     if(step%2)return;
-    const bar=Math.floor(step/32)%8,k=step%32/2;
+    const bar=Math.floor(step/32),k=step%32/2;
     const intro=section==='intro',first=section==='first',run=section==='run';
     const drop=section==='drop',fade=section==='fade',out=section==='out';
     const build=run&&bar>=4;
-    const release=run&&take>0&&bar===0;
-    const phrase=refrainBars[bar];
-    const chord=drop?[0,1,2,4][phrase]:out?[0,1,4,0][bar]:bar%4;
+    const chord=drop?harmony[bar]:out?[0,1,4,0][bar]:bar%4;
     const [root,...pair]=palette[chord];
     if(run&&bar===7&&k>=8){
       if(k===8){breath(at,unit*6.14,true);swell(at,69,unit*6.28)}
       if(k===8||k===10||k===11||k===12||k===13)play(snap,at,.159+(k-8)*.029,1.14);
       return;
     }
-    const sparse=intro||out||release||fade&&bar>=2||build&&bar===4;
+    const sparse=intro||out||build&&bar===4;
     const open=build&&bar>=6;
-    const push=drop?1:build?(bar-3)*.21:run?.14:0;
+    const push=fade?[.65,.35,.13,0][bar]:drop?(bar>=8&&bar<12?.41:1):build?(bar-3)*.21:run?.14:0;
     if(k===0){
-      const depth=drop?.062:out?.027-.004*bar:intro?.026+.004*bar:fade?.035-.002*bar:.036;
-      bed(at,pair,depth,open&&bar===7?7:drop&&bar===5?11.2:15.45,push);
-      if(drop&&(bar===0||bar===6))breath(at,1.23,false);
+      const depth=drop?.062:out?.027-.004*bar:intro?.026+.004*bar:fade?.053-.006*bar:.036;
+      bed(at,pair,depth,open&&bar===7?7:drop&&bar===11?12.75:15.45,push);
+      if(drop&&(bar===0||bar===12))breath(at,1.23,false);
     }
     if(drop)chorus(bar,k,root,at);
+    else if(fade)release(bar,k,at,root);
     else if(sparse){
       if(k===0&&!out){
-        if(intro&&bar>=2||fade||release||build)play(kick,at,.38);
-        bass(at+.083,root,fade?7:build?5:10,false);
+        if(intro&&bar>=2||build)play(kick,at,.38);
+        bass(at+.083,root,build?5:10,false);
       }
       if(intro&&bar===3&&k===8)swell(at,64,1.23);
       if(build&&k===8)swell(at,69,unit*7.7);
     }else{
-      const light=first&&bar<2||fade;
-      if(!(fade&&bar===1&&k>=12)){
-        if(open?k%4===0:k===0||k===10&&!light)
-          play(kick,at,fade?.46:k===0?.645:.464);
-        if(k===4||k===12&&!light)play(snap,at,fade?.21:.32);
-        // 闭镲只作开场的两小节引子。后半段由军鼓独自把密度推上去。
-        if(first&&!light&&k%4===2)play(hat,at,k===6?.123:.085,.87);
-        if(open&&k%4===2)play(snap,at,.045+.008*((bar-6)*16+k),1.14);
-        if(open){
-          if(k%4===1&&bar!==7)bass(at,root,1.75,k===1||k===9,push);
-        }else{
-          if(k===0)bass(at+.084,root,light?6.3:4.84,build,push);
-          if(!light&&k===6)bass(at,root,2.65,false,push);
-          if(!light&&k===10)bass(at+.084,root,build?2.71:4.2,false,push);
-          if(build&&!light&&k===14)bass(at,root+12,1.42,false,push);
-        }
+      const light=first&&bar<2;
+      if(open?k%4===0:k===0||k===10&&!light)
+        play(kick,at,k===0?.645:.464);
+      if(k===4||k===12&&!light)play(snap,at,.32);
+      // 闭镲只作开场的两小节引子。后半段由军鼓独自把密度推上去。
+      if(first&&!light&&k%4===2)play(hat,at,k===6?.123:.085,.87);
+      if(open&&k%4===2)play(snap,at,.045+.008*((bar-6)*16+k),1.14);
+      if(open){
+        if(k%4===1&&bar!==7)bass(at,root,1.75,k===1||k===9,push);
+      }else{
+        if(k===0)bass(at+.084,root,light?6.3:4.84,build,push);
+        if(!light&&k===6)bass(at,root,2.65,false,push);
+        if(!light&&k===10)bass(at+.084,root,build?2.71:4.2,false,push);
+        if(build&&!light&&k===14)bass(at,root+12,1.42,false,push);
       }
     }
     let line;
     if(run)line=verse[bar];
-    else if(drop)line=refrain[phrase];
+    else if(drop)line=refrain[bar];
+    else if(fade)line=landing[bar];
     else if(out)line=ending[bar];
     else line=opening[bar%4];
     const event=line.find(v=>v[0]===k);
     if(!event)return;
     const [,n,len]=event;
-    if(intro&&bar<2&&k>=8||first&&bar<2&&k===3||fade&&k>=9||intro&&bar===3&&k>9)return;
-    const level=drop?.185:out?.194-.018*bar:first?.218:intro?.213:fade?.19:.248;
-    note(at,n,len,level*(len<2?.8:1),drop);
+    if(intro&&bar<2&&k>=8||first&&bar<2&&k===3||intro&&bar===3&&k>9)return;
+    const level=drop?(bar>=12?.193:bar>=8?.167:.185):out?.194-.018*bar:first?.218:intro?.213:fade?.19:.248;
+    const carry=fade&&bar===0;
+    note(at,n,len,level*(len<2?.8:1)*(carry?.65:1),drop||carry&&k===5);
   }
   function cue(name,now,position,n,target){
     if(name==='flap'){
@@ -295,40 +402,35 @@ function createScore(c){
     else if(target!=null&&position<=target+.36)play(rim,now+wait,name==='star'?.06:.106,hz(n)/523);
     return wait;
   }
-  return {beat,cue,cut,master};
+  return {beat,home,cue,cut,master};
 }
 
-function flightStep(score,i,at){
-  const tick=i%roundSteps;
-  if(tick<runSteps)score.beat(tick,at,'run',Math.floor(i/roundSteps));
-  else score.beat(tick-runSteps,at,'drop');
-}
-
-// 首页完整演奏 32 小节，游戏循环其中的主段和副歌。
+// 试听与实际飞行共用整首曲子，起飞从第一拍开始。
 function recordStep(score,i,at){
-  i%=1024;
+  i%=roundSteps;
   if(i<128)score.beat(i,at,'intro');
   else if(i<256)score.beat(i-128,at,'first');
-  else if(i<768)flightStep(score,i-256,at);
-  else if(i<896)score.beat(i-768,at,'fade');
-  else score.beat(i-896,at,'out');
+  else if(i<runSteps)score.beat(i-256,at,'run');
+  else if(i<runSteps+dropSteps)score.beat(i-runSteps,at,'drop');
+  else if(i<roundSteps-128)score.beat(i-runSteps-dropSteps,at,'fade');
+  else score.beat(i-roundSteps+128,at,'out');
 }
 
 const soundtrack=(()=>{
   let context,score,timer,sleep,origin=0,step=0,paused=false,clock=null;
   function schedule(){
-    const now=context.currentTime;
+    const now=context.currentTime,tick=clock?songTick:homeTick;
     // 后台或主线程卡顿时跳过已经错过的拍，不把它们挤在同一帧重放。
-    step=Math.max(step,Math.ceil((now-origin-.016)/songTick));
-    while(origin+step*songTick<now+.13){
-      const at=Math.max(now,origin+step*songTick);
-      if(clock)flightStep(score,step,at);
-      else recordStep(score,step,at);
+    step=Math.max(step,Math.ceil((now-origin-.016)/tick));
+    while(origin+step*tick<now+.13){
+      const at=Math.max(now,origin+step*tick);
+      if(clock)recordStep(score,step,at);
+      else score.home(step,at);
       step++;
     }
   }
-  function seek(seconds){
-    score.cut();
+  function seek(seconds,fade=.024){
+    score.cut(fade);
     origin=context.currentTime-seconds;
     step=Math.ceil(seconds/songTick);
   }
@@ -370,19 +472,17 @@ const soundtrack=(()=>{
     },
     fly(gameClock){
       if(!gameClock&&!clock)return;
-      if(!gameClock&&score){
-        // 结算从同一音的位置接着演奏，保持已经送进声卡的拍点。
-        const offset=256-Math.floor(Math.max(0,step-1)/roundSteps)*roundSteps;
-        step+=offset;origin-=offset*songTick;
-      }
       clock=gameClock;paused=false;
+      if(!clock&&score)seek(0,.21);
       sync();
     },
     pause(on){paused=on;sync()},
     cue(name,n,target){
       if(!score||paused||video.muted)return 0;
       const now=context.currentTime,position=(now-origin)/songTick;
-      if(position%roundSteps>=runSteps-16)return 0;
+      const tick=position%roundSteps;
+      if(tick>=runSteps-16&&tick<runSteps+dropSteps)return 0;
+      if(name==='flap'&&tick<.25)return 0;
       return score.cue(name,now,position,n,target);
     }
   };

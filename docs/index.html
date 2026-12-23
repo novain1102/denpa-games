@@ -44,10 +44,10 @@
     <div id="hud">
       <div>
         <b id="distance">0000 m</b>
-        <div id="charge" role="progressbar" aria-label="DROP" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0">
+        <div id="charge" role="progressbar" aria-label="DROP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <b>DROP</b>
-          <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <span>0/12</span>
+          <canvas width="450" height="72" aria-hidden="true"></canvas>
+          <span>0%</span>
         </div>
       </div>
       <div id="region"><b id="district"></b><span id="route"></span><span id="best"></span></div>

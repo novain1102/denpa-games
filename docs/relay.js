@@ -3,7 +3,8 @@
   const horizon=createHorizon(), bg=scene.getContext('2d');
   const area=$('#relay'), canvas=$('#flight'), ctx=canvas.getContext('2d');
   const pause=$('#pause'), leave=$('#leave'), help=$('#relay-help');
-  const meter=$('#charge'), cells=meter.querySelectorAll('i');
+  const meter=$('#charge'),reading=meter.querySelector('span'),rail=meter.querySelector('canvas').getContext('2d');
+  let collected,chargeAt,available;
   const t=(cn,en)=>lang==='zh'?cn:en;
   const touch=matchMedia('(pointer: coarse)');
   const mix=(a,b,u)=>a+(b-a)*u;
@@ -25,7 +26,8 @@
   const capacity=3;
   let pending,charges,dropAt,nextDrop,baseStation,endStation,span;
   let speeds,dropRoute;
-  const phraseTime=dropSeconds/4;
+  const phraseTime=64*songTick;
+  const introRows=runSteps/64-relayChart.length;
   const build=()=>charges*capacity+energy;
   let jumpAt,pickAt,liftAt,linkAt,guardAt,beatOffset;
   const padAt=new Array(6);
@@ -61,20 +63,54 @@
     $('#best').textContent=t('最远 ','Best ')+meters(best);
   }
   function remember(){if(best>saved){save('relay-distance',best);saved=best}}
+  // 底层随乐句前进，拾星推动亮边，最后两拍和滚奏一起收满。
+  function drawCharge(){
+    const left=nextDrop-time;
+    const duration=nextDrop===runSteps*songTick?nextDrop:(roundSteps-dropSteps)*songTick;
+    const progress=clamp(1-left/duration,0,1);
+    const age=time-chargeAt;
+    const pulse=less.matches?0:clamp(1-age/.44,0,1);
+    const stored=clamp((collected-pulse**3)/available,0,1);
+    const fill=mode==='ready'?0:auto?clamp(1+left/dropSeconds,0,1):
+      mix(.6*progress+.4*stored,1,clamp(1-left/(16*songTick),0,1));
+    const pct=Math.round(fill*100);
+    const label=auto?Math.ceil(dropSeconds+left)+' s':pct+'%';
+    if(label!==reading.textContent)reading.textContent=label;
+    if(meter.getAttribute('aria-valuenow')!==String(pct))meter.setAttribute('aria-valuenow',pct);
+    rail.clearRect(0,0,450,72);
+    rail.fillStyle='#202020';rail.fillRect(8,25,434,22);
+    rail.strokeStyle='#aaa';rail.lineWidth=2;rail.strokeRect(8,25,434,22);
+    if(fill<=0)return;
+    const tip=8+434*fill;
+    const heat=less.matches?0:auto?Math.exp(-kickAge()*9):pulse;
+    const beam=rail.createLinearGradient(8,0,tip,0);
+    beam.addColorStop(0,'#9b9b9b');beam.addColorStop(1,'#fff');
+    rail.fillStyle=beam;rail.fillRect(8,25,tip-8,22);
+    rail.fillStyle='#fff';rail.shadowColor='white';rail.shadowBlur=9+12*heat;
+    rail.fillRect(tip-2,20-heat*3,5,32+heat*6);
+    rail.shadowBlur=0;
+    if(less.matches)return;
+    for(let i=0;i<10;i++){
+      const phase=(time*(.63+i*.061)+i*.378)%1;
+      const f=auto?phase:1-phase;
+      const x=tip-f*(29+19*(i%5));
+      if(x<8)continue;
+      const z=36+(i%2?1:-1)*(12+f*(9+(i%3)*6));
+      rail.globalAlpha=(.72+.27*heat)*Math.sin(Math.PI*phase);
+      rail.fillRect(x,z,4+(i%3)*2,4);
+    }
+    rail.globalAlpha=1;
+  }
   function hud(){
     odometer();
-    const progress=auto?Math.ceil((1-(time-dropAt)/dropSeconds)*cells.length):build();
-    meter.setAttribute('aria-valuenow',progress);
     meter.classList.toggle('ready',dropAt!==null);
-    meter.querySelector('span').textContent=auto?Math.ceil(dropAt+dropSeconds-time)+' s':progress+'/'+cells.length;
-    cells.forEach((el,i)=>el.classList.toggle('on',i<progress));
     const region=Math.floor(station/4)%4;
     $('#district').textContent=t(['月下山谷','午夜城区','潮汐海岸','雾中松林'][region],['Moon Valley','Midnight City','Tidal Coast','Pine Mist'][region]);
     $('#route').textContent=t('电塔 ','Tower ')+String(station+1).padStart(3,'0');
     if(mode==='over'){$('#powers').replaceChildren();return}
     let active='';
     if(dropAt!==null){
-      const cue=progress===12?t('满能冲刺','Full power'):t('准备冲刺','Get ready');
+      const cue=build()===12?t('满能冲刺','Full power'):t('准备冲刺','Get ready');
       $('#powers').innerHTML=auto?'':'<b>'+cue+'</b>';
       return;
     }
@@ -91,10 +127,10 @@
   }
 
   function top(n){return n===0?.55:.485+.084*Math.sin(n*2.38)+.056*Math.sin(n*.94)}
-  // 星路和猫使用同一条速度曲线。每句八拍，积分恰好落到最后一座塔。
+  // 星路和猫使用同一条速度曲线，每八拍一段，终点落在塔上。
   function dropPosition(phrase){
     let pos=assistAt;
-    for(let i=0;i<4;i++){
+    for(let i=0;i<speeds.length-1;i++){
       const f=clamp(phrase-i,0,1);
       pos+=speeds[i]*f+(speeds[i+1]-speeds[i])*f**3*(1-.5*f);
     }
@@ -103,14 +139,14 @@
   function planDrop(){
     const first=baseStation+relayChart.length;
     assistAt=first+(64-span)/64;
-    const entry=span===48?1.56:1,cruise=3.8;
-    endStation=first+(build()===12?15:14);
-    // 四句的总路程是相邻速度均值之和。满格时后两句多飞一座塔，前两句保持原位。
-    const peak=endStation-assistAt-(entry+1)/2-2*cruise;
-    speeds=[entry,cruise,cruise,peak,1];
+    const entry=span===48?1.56:1;
+    endStation=first+(build()===12?29:28);
+    // 八拍为一段，半速段下沉，最后一次主题回归时达到峰值。
+    speeds=[entry,3.7,4,4.45,3.25,2.35,0,4.4,1];
+    speeds[6]=endStation-assistAt-(entry+1)/2-speeds.slice(1,-1).reduce((a,b)=>a+b);
     dropRoute=Array.from({length:endStation-first},()=>[]);
-    refrainBars.forEach((part,bar)=>{
-      for(const [slot] of refrain[part]){
+    refrain.forEach((notes,bar)=>{
+      for(const [slot] of notes){
         const pos=dropPosition((bar*16+slot)/32),p=pos%1;
         // 贴近塔顶的音交给塔灯回应，避免星星叠在塔尖。
         if(p>.068&&p<.932)dropRoute[Math.floor(pos)-first].push({p,y:arc(Math.floor(pos),p)});
@@ -123,13 +159,13 @@
   function segment(n){
     const first=baseStation+relayChart.length;
     if(n>=first&&n<endStation)return dropRoute[n-first];
-    const row=n-(n>=first?endStation:baseStation);
-    const part=relayChart[row];
+    const row=n-(n>=first?endStation+quietChart.length:baseStation);
+    const part=row<0?quietChart[quietChart.length+row]:relayChart[row];
     const ticks=n===station?span:row===3&&boost>1?48:64;
     const path=p=>mix(top(n),top(n+1),p)-.036-Math.sin(Math.PI*p)*(.053+.073*Math.cos(n*1.75));
     const list=part.stars.map(([slot,note],i)=>{
       const p=slot/ticks;
-      return {p,note,i,y:clamp(path(p)+.018*Math.sin(n*3+i*2),.24,.72)};
+      return {p,note,i:i%3,quiet:part.quiet,y:clamp(path(p)+.018*Math.sin(n*3+i*2),.24,.72)};
     });
     if(part.item){
       const [slot,note,key]=part.item,p=slot/ticks;
@@ -137,18 +173,23 @@
     }
     return list;
   }
+  function startCharge(rows){
+    collected=0;chargeAt=-1;
+    available=12+quietChart.slice(-rows).reduce((n,row)=>n+row.stars.length,0);
+  }
   function resetGame(){
     mode='ready';time=station=u=magnet=vy=until=energy=shield=orbit=0;
     area.classList.remove('finished');pause.hidden=false;
     distance=-1;bird=null;y=top(0)-.036;
-    dropAt=pending=null;charges=baseStation=0;span=64;nextDrop=runSteps*songTick;
+    dropAt=pending=null;charges=0;baseStation=introRows;span=64;nextDrop=runSteps*songTick;
+    startCharge(introRows);
     jumpAt=pickAt=liftAt=linkAt=guardAt=-1;beatOffset=0;padAt.fill(-1);
     auto=false;boost=0;pace=1;
     trail=[];segments=[segment(0),segment(1)];
     pause.disabled=true;$('#notice').textContent='';
     guide(t('信号接通','Signal linked'),touch.matches?
-      t('轻点起飞 · 每三颗星启动一件道具','Tap to fly · Three stars power one item'):
-      t('点击或按空格起飞 · 每三颗星启动一件道具','Click or press Space to fly · Three stars power one item'));
+      t('轻点起飞 · 跟随旋律拾星','Tap to fly · Follow the stars'):
+      t('点击或按空格起飞 · 跟随旋律拾星','Click or press Space to fly · Follow the stars'));
     hud();
   }
   // 前三组三星各启动一件道具，最后一组提升冲刺峰值。
@@ -159,15 +200,16 @@
       pending=s.key;
       if(energy<capacity)say(title(pending)+' · '+t('拾星充能','Collect stars to charge'));
     }else{
-      if(energy<capacity)energy++;
+      collected++;chargeAt=time;
+      if(!s.quiet&&energy<capacity)energy++;
     }
-    if(energy===capacity&&pending){
+    if(!s.quiet&&energy===capacity&&pending){
       const k=pending;
       pending=null;energy=0;charges++;
       if(k==='shield')shield=2;
       if(k==='magnet')magnet=2;
       if(k==='boost'){boost=2;segments[1]=segment(station+1)}
-      say(title(k)+' · '+(charges===3?t('集满强化冲刺','Fill for extra speed'):t(items[k][2],items[k][3])));
+      say(title(k)+' · '+(charges===3?t('再拾三颗星强化冲刺','Three more stars for extra speed'):t(items[k][2],items[k][3])));
       cue=k==='boost'?'boost':'item';
     }
     // 启动道具的最后一颗星只奏一次重音，琴键随应答音弹出。
@@ -222,7 +264,7 @@
     return [mix(x,Math.cos(a)*size*.69,orbit),mix(z,Math.sin(a)*size*.59,orbit)];
   }
   function crow(n){
-    const crossing=auto?Math.floor(dropPosition(2)):baseStation+2;
+    const crossing=auto?Math.floor(dropPosition(5.9)):baseStation+2;
     if(n!==crossing)return null;
     const level=auto?arc(n,.46):segments[0][1].y;
     return {height:clamp(level+(n%2?.16:-.16),.21,.77),cross:.46,done:false};
@@ -281,7 +323,8 @@
         dt=elapsed-dropSeconds;
         nextDrop+=roundSteps*songTick;
         auto=false;dropAt=null;pace=1;vy=-.19;
-        station=baseStation=endStation;u=0;span=64;bird=null;
+        station=endStation;baseStation=station+quietChart.length;u=0;span=64;bird=null;
+        startCharge(quietChart.length);
         y=top(station)-.036;linkAt=time;
         segments=[segment(station),segment(station+1)];
         say(t('接手飞行 · 轻点上浮','Your turn · Tap to climb'));hud();
@@ -293,7 +336,7 @@
     if(until&&time>=until){$('#notice').textContent='';until=0}
     let travel;
     if(auto){
-      const phrase=(time-dropAt)/phraseTime,i=Math.min(3,Math.floor(phrase)),f=phrase-i;
+      const phrase=(time-dropAt)/phraseTime,i=Math.min(speeds.length-2,Math.floor(phrase)),f=phrase-i;
       pace=mix(speeds[i],speeds[i+1],f*f*(3-2*f));
       travel=phraseTime/pace;
       const pos=dropPosition(phrase);
@@ -531,14 +574,14 @@
     const run=live?thrust():0;
     const clock=dropAt!==null&&time>=dropAt?time-dropAt:time+beatOffset;
     const beat=4*songTick,kick=live?pulse(auto?kickAge():clock%beat,.75*beat):0;
-    const tilt=(9+run*(14+3*kick)-charge*5)*Math.PI/180;
-    // 俯冲时也保留至少三度左倾。
-    const pitch=auto||!live?0:clamp(vy*.25,-.09,Math.min(.13,tilt-Math.PI/60));
+    const tilt=(10+run*(14+3*kick)-charge*4)*Math.PI/180;
+    // 屏幕坐标的 Y 轴朝下。上跳时仍让耳尖至少比键面向右前倾六度。
+    const pitch=auto||!live?0:clamp(vy*.25,-.09,.13);
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
     ctx.translate(x,z);ctx.scale(size/192,size/192);
-    ctx.rotate(pitch-.095*hop-.08*block-.076*lift);
-    ctx.transform(1,0,Math.tan(tilt),1,1,6.5);
+    ctx.rotate(Math.max(Math.PI/30-tilt,pitch-.095*hop-.08*block-.076*lift));
+    ctx.transform(1,0,-Math.tan(tilt),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
     const press=charge*.12+.13*land+.045*run*kick+.18*snap-.15*lift;
     ctx.scale(1+press*.52,1-press+.072*hop);
@@ -584,7 +627,7 @@
     }
     ctx.scale(scale,scale);
     ctx.translate(0,-48-Math.exp(-t*9)*t*340);
-    ctx.transform(1,0,.158,1,-5,0);
+    ctx.transform(1,0,-.158,1,5,0);
     ctx.fillStyle='white';ctx.shadowColor='#000a';ctx.shadowBlur=6;
     ctx.save();ctx.translate(0,2*breath);ctx.fill(face);ctx.restore();ctx.shadowBlur=0;
     for(let i=0;i<6;i++)ctx.fillRect(keyX(i),16+2*breath,16,(i%3?20:32)-2*breath);
@@ -595,6 +638,7 @@
   }
   function draw(){
     // 结算沿用最后一帧的镜头位置，只让灯光和水面继续变化。
+    if(mode!=='over')drawCharge();
     const ending=mode==='over';
     const age=ending&&!less.matches?(performance.now()-endedAt)/1000:0;
     horizon.draw(bg,station+u,time,less.matches);
@@ -684,7 +728,7 @@
       cancelAnimationFrame(frameId);
       $('#relay-help strong').textContent=t('已暂停','Paused');
       $('#inventory').innerHTML=Object.keys(items).map(k=>'<div>'+icon(k)+'<b>'+title(k)+'</b><span>'+t(items[k][2],items[k][3])+'</span></div>').join('');
-      $('#relay-help small').textContent=t('每三颗星启动一件道具。音乐进入 DROP 时自动冲刺，集满十二格飞得更快。乌鸦收翅时起跳躲开。','Three stars power one item. Fly automatically during the DROP. Fill all 12 slots for extra speed. Tap to dodge when a crow folds its wings.');
+      $('#relay-help small').textContent=t('拾星加快蓄能。主段每三颗星启动一件道具。进入 DROP 后自动飞行，轻点可弹动琴键。乌鸦收翅时起跳躲开。','Stars charge the bar. In the verse, three power an item. Tap to dodge a diving crow. During the DROP, flight is automatic. Tap to play the pads.');
     }else resume();
   }
   function enter(){
@@ -711,7 +755,11 @@
     if(mode==='ready'){
       mode='flight';time=0;soundtrack.fly(()=>time);guide();pause.disabled=false;resume();
     }
-    if(auto)return;
+    if(auto){
+      // 冲刺期间仍可敲击六键，不改变旋律或航线。
+      if(time-jumpAt>.18)jumpAt=time;
+      return;
+    }
     vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
   }
   let sent=0;

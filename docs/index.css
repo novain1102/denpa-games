@@ -146,16 +146,9 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 #distance {font-size:clamp(28px,5.6vh,58px);line-height:1;letter-spacing:.025em}
 #charge {display:flex;align-items:center;gap:.65em;margin-top:.65em;font-size:clamp(12px,1.65vh,17px);line-height:1}
 #charge b {letter-spacing:.065em}
-#charge>div {display:flex;gap:2px}
-#charge i {width:.69em;height:.8em;background:#262626;border:1px solid #888}
-#charge i:nth-child(3n+4) {margin-left:.33em}
-#charge i.on {background:white;border-color:white}
-#charge span {color:#dfdfdf;letter-spacing:.04em}
+#charge canvas {position:static;width:clamp(134px,12.5vw,222px);height:2.1em;margin:-.55em 0}
+#charge span {color:#efefef;letter-spacing:.04em;min-width:3.2em;font-variant-numeric:tabular-nums}
 #charge.ready b {background:white;color:#101010;text-shadow:none;box-shadow:0 0 0 3px white}
-@media(prefers-reduced-motion:no-preference) {
-  #charge i.on {animation:hit .28s ease-out}
-  @keyframes hit {from{transform:scaleY(1.65);box-shadow:0 0 9px #fff}to{transform:scaleY(1)}}
-}
 #region {text-align:right;line-height:1.6}
 #region span {display:block}
 #district {font-size:1.16em;letter-spacing:.11em}
@@ -206,7 +199,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 }
 @media(max-width:880px),(max-height:540px){
  #charge {font-size:11px;gap:6px;margin-top:9px}
- #charge i {width:clamp(5px,1.58vw,8px);height:9px}
+ #charge canvas {width:clamp(95px,31vw,144px);height:24px}
  #pause,#leave {min-width:44px}
  #guide {top:66%;gap:5px}
  #guide span {max-width:82vw}
@@ -217,7 +210,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
 }
 @media(max-width:370px) {
  #charge {font-size:10px;gap:5px}
- #charge>div {gap:1px}
+ #charge canvas {width:29vw}
 }
 @media(max-width:300px) {
  #charge span {display:none}
