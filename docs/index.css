@@ -51,6 +51,7 @@ dialog img {width:165px;margin-left:-12px}
 .close svg {width:22px;fill:none;stroke:currentColor;stroke-width:1.8}
 h2 {margin:22px 0;font-size:30px}
 p {line-height:1.9;color:#ddd;font-size:16px}
+dialog p:lang(zh) {text-wrap:balance}
 .reply {margin-top:25px;gap:12px;border-bottom:1px solid var(--wire);font-weight:600}
 .reply span {font-size:16px}
 @media(hover:hover) {

@@ -235,10 +235,21 @@ const enterRelay=(()=>{
     $('#result div+div b').textContent=best;
     $('#retry span').textContent=t('再飞一次','Fly again');
   }
-  function arrive(){
+  // 仍在上升时，拾取给现有速度再加一段推力。连吃限速，靠近顶边收力。
+  function bounce(rise=-vy){
+    const speed=clamp(rise+.19,.33,.46);
+    vy=-Math.min(speed,Math.sqrt(2*Math.max(0,y-.162)));
+    liftAt=time;
+  }
+  function touchTower(){
+    if(Math.abs(top(station)-y)>Math.max(.091,24/h))return;
     linkAt=time;
+    if(!auto)bounce();
+  }
+  function arrive(){
     magnet=Math.max(0,magnet-1);shield=Math.max(0,shield-1);boost=Math.max(0,boost-1);
     station++;u-=1;
+    touchTower();
     if(!auto){
       const lastRun=station===baseStation+relayChart.length-1;
       const next=lastRun&&boost?48:64;
@@ -317,15 +328,16 @@ const enterRelay=(()=>{
       if(!auto&&elapsed>=0){
         auto=true;assistY=y;
         station=Math.floor(assistAt);u=assistAt-station;
+        if(u===0)touchTower();
         segments=[segment(station),segment(station+1)];
         pending=bird=null;energy=charges=boost=magnet=shield=0;hud();
       }else if(elapsed>=dropSeconds){
         dt=elapsed-dropSeconds;
         nextDrop+=roundSteps*songTick;
-        auto=false;dropAt=null;pace=1;vy=-.19;
+        auto=false;dropAt=null;pace=1;
         station=endStation;baseStation=station+quietChart.length;u=0;span=64;bird=null;
         startCharge(quietChart.length);
-        y=top(station)-.036;linkAt=time;
+        y=top(station)-.036;touchTower();
         segments=[segment(station),segment(station+1)];
         say(t('接手飞行 · 轻点上浮','Your turn · Tap to climb'));hud();
       }else if(auto&&Math.floor(elapsed*3)!==Math.floor((elapsed-dt)*3))hud();
@@ -369,11 +381,7 @@ const enterRelay=(()=>{
       if(Math.hypot(dx/.145,dy/Math.max(.091,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾星后半拍到顶，靠近顶边按剩余空间收力，连吃不叠加速度。
-      pickAt=time;
-      if(y>.185&&time-liftAt>=4*songTick){
-        vy=-Math.min(.33,Math.sqrt(2*(y-.16)));liftAt=time;
-      }
+      pickAt=time;bounce();
       if(dropAt===null)collect(s);
       hud();
     }
@@ -568,7 +576,8 @@ const enterRelay=(()=>{
     const live=!less.matches&&mode==='flight';
     const react=(at,length)=>live?pulse(time-at,length):0;
     const age=live?time-jumpAt:-1,hop=pulse(age,.38),land=react(linkAt,.32);
-    const snap=react(pickAt,.105),lift=react(pickAt+.065,.32);
+    const snap=react(pickAt,.105),towerLift=react(linkAt+.065,.4);
+    const lift=Math.max(react(pickAt+.065,.32),towerLift);
     const block=react(guardAt,.29);
     const charge=dropAt!==null&&!auto?1:0;
     const run=live?thrust():0;
@@ -579,7 +588,7 @@ const enterRelay=(()=>{
     const pitch=auto||!live?0:clamp(vy*.25,-.09,.13);
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
-    ctx.translate(x,z-(auto?size*.22*lift:0));ctx.scale(size/192,size/192);
+    ctx.translate(x,z-(auto?size*Math.max(.22*lift,.36*towerLift):0));ctx.scale(size/192,size/192);
     ctx.rotate(Math.max(Math.PI/30-tilt,pitch-.095*hop-.08*block-.076*lift));
     ctx.transform(1,0,-Math.tan(tilt),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
@@ -760,7 +769,11 @@ const enterRelay=(()=>{
       if(time-jumpAt>.18)jumpAt=time;
       return;
     }
-    vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
+    // 点击和拾取相差一个十六分音符以内时，先拾取也能接上起跳。
+    if(time-liftAt<2*songTick){
+      if(jumpAt<liftAt)bounce(.30);
+    }else{vy=-.30;liftAt=-1}
+    jumpAt=time;soundtrack.cue('flap');
   }
   window.addEventListener('pagehide',remember);
   leave.onclick=exitGame;

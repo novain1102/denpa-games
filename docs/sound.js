@@ -271,15 +271,29 @@ function createScore(c){
     g.exponentialRampToValueAtTime(.00002,at+len);
   }
   const muffled=sample(.22,t=>.74*Math.sin(tau*(61*t+1.08*(1-Math.exp(-63*t))))*Math.exp(-17*t));
-  // 短促的失锁、回扫和余响。只在按下发送时触发一次。
-  const burst=sample(.144,t=>{
-    const u=t<.034?t:t<.061?t-.034:t-.061;
-    const len=t<.034?.022:t<.061?.012:.083;
-    if(u>=len)return 0;
-    const scan=Math.sin(tau*(610*u+6.4*(1-Math.exp(-204*u))));
-    const gate=Math.min(1,u*1500,(len-u)*500)*Math.exp(-u*39);
-    return gate*(.58*scan+.42*rand())*(t<.034?1:t<.061?.54:.74);
+  // 一拍内扫过频段，两次断续后锁到 A。窄带只处理信号，不碰背景乐。
+  const duration=4*homeTick;
+  const burst=sample(duration,t=>{
+    const skip=t>=.345&&t<.505;
+    const u=skip?(t-.345)%.08:t;
+    const gate=skip?Math.min(1,u/.003,(.056-u)/.004):1;
+    const edge=Math.min(1,t/.009,(duration-t)/.25);
+    const carrier=skip?1320*u+.45*Math.sin(240*u):880*t+.48*Math.sin(32*t);
+    return edge**2*Math.max(0,gate)*(rand()+(skip?.35:.15)*Math.sin(tau*carrier));
   });
+  let radio;
+  function signal(at){
+    radio?.gain.setTargetAtTime(0,at,.008);
+    radio=gain(bus,.19);
+    const band=filter(radio,'bandpass',2570,2.5);
+    band.frequency.setValueAtTime(2570,at);
+    for(const [t,hz] of [[.07,1510],[.125,1670],[.22,480],[.30,720],[.345,1260],[.505,1260],[.575,830],[.63,880]])
+      band.frequency.exponentialRampToValueAtTime(hz,at+t);
+    band.Q.setValueAtTime(2.5,at+.49);
+    band.Q.linearRampToValueAtTime(9,at+.68);
+    const s=c.createBufferSource();
+    s.buffer=burst;s.connect(band);s.start(at);
+  }
   function home(step,at){
     const bar=(step>>4)%16,k=step%16,i=bar%8;
     const [root,...chord]=voicings[i];
@@ -409,7 +423,7 @@ function createScore(c){
     else if(target!=null&&position<=target+.36)play(rim,now+wait,name==='star'?.06:.106,hz(n)/523);
     return wait;
   }
-  return {beat,home,cue,cut,master,signal:at=>play(burst,at,.16)};
+  return {beat,home,cue,cut,master,signal};
 }
 
 // 试听与实际飞行共用整首曲子，起飞从第一拍开始。

@@ -60,6 +60,7 @@ dialog img {width:165px;margin-left:-12px}
 .close svg {width:22px;fill:none;stroke:currentColor;stroke-width:1.8}
 h2 {margin:22px 0;font-size:30px}
 p {line-height:1.9;color:#ddd;font-size:16px}
+dialog p:lang(zh) {text-wrap:balance}
 .reply {margin-top:25px;gap:12px;border-bottom:1px solid var(--wire);font-weight:600}
 .reply span {font-size:16px}
 @media(hover:hover) {
@@ -631,17 +632,17 @@ const echo=$('#echo'),pen=echo.getContext('2d'),less=matchMedia('(prefers-reduce
 const words={
   zh:{
     game:'电波接力',brand:'电帕游戏',about:'关于电帕',tag:'汇聚同频，于此共振',
-    studio:'我们是一支来自中国的游戏创作团队，也做电子音乐。',
-    story:'最初，是通关后舍不得按掉的片尾，是摘下耳机又想再听一遍的旋律。',
-    reply:'我们循着那份喜欢，各自走了很远。直到有一天，听见有人轻轻哼出了下一句。',
+    studio:'电帕是一支来自中国的游戏创作团队。',
+    story:'我们散居各地，因热爱游戏和电子音乐而相遇。聊起最初的心愿，才发现大家都想亲手造一个让人舍不得离开的世界。',
+    reply:'入夜，窗灯次第亮起。愿这些相隔千里的微光，在你的屏幕里连成一片星空。',
     listen:'听听鼓机猫的回应',send:'发送信号',received:'收到回应。',
     sound:'声音',close:'关闭',full:'全屏',exit:'退出全屏',switch:'切换场景',night:'夜间信号',moon:'月下电塔',lang:'Switch to English'
   },
   en:{
     game:'Signal Relay',brand:'Denpa Games',about:'About',tag:'In sync, we resonate.',
-    studio:'We’re a game studio based in China. We make electronic music, too.',
-    story:'It started with the credits we couldn’t bring ourselves to skip, and a melody we put our headphones back on to hear one more time.',
-    reply:'We each followed that sound a long way. Then one day, someone else hummed the next few notes.',
+    studio:'Denpa is a game studio from China.',
+    story:'Games and electronic music brought us together. We share a simple dream of building a world you never want to leave.',
+    reply:'At dusk our windows light up, miles apart. We hope they shine as stars on your screen.',
     listen:'Hear the drum machine cat',send:'Send signal',received:'Signal received.',
     sound:'Sound',close:'Close',full:'Full screen',exit:'Exit full screen',switch:'Switch scene',night:'Night Signal',moon:'Moonlit Towers',lang:'切换到中文'
   }
@@ -1032,15 +1033,29 @@ function createScore(c){
     g.exponentialRampToValueAtTime(.00002,at+len);
   }
   const muffled=sample(.22,t=>.74*Math.sin(tau*(61*t+1.08*(1-Math.exp(-63*t))))*Math.exp(-17*t));
-  // 短促的失锁、回扫和余响。只在按下发送时触发一次。
-  const burst=sample(.144,t=>{
-    const u=t<.034?t:t<.061?t-.034:t-.061;
-    const len=t<.034?.022:t<.061?.012:.083;
-    if(u>=len)return 0;
-    const scan=Math.sin(tau*(610*u+6.4*(1-Math.exp(-204*u))));
-    const gate=Math.min(1,u*1500,(len-u)*500)*Math.exp(-u*39);
-    return gate*(.58*scan+.42*rand())*(t<.034?1:t<.061?.54:.74);
+  // 一拍内扫过频段，两次断续后锁到 A。窄带只处理信号，不碰背景乐。
+  const duration=4*homeTick;
+  const burst=sample(duration,t=>{
+    const skip=t>=.345&&t<.505;
+    const u=skip?(t-.345)%.08:t;
+    const gate=skip?Math.min(1,u/.003,(.056-u)/.004):1;
+    const edge=Math.min(1,t/.009,(duration-t)/.25);
+    const carrier=skip?1320*u+.45*Math.sin(240*u):880*t+.48*Math.sin(32*t);
+    return edge**2*Math.max(0,gate)*(rand()+(skip?.35:.15)*Math.sin(tau*carrier));
   });
+  let radio;
+  function signal(at){
+    radio?.gain.setTargetAtTime(0,at,.008);
+    radio=gain(bus,.19);
+    const band=filter(radio,'bandpass',2570,2.5);
+    band.frequency.setValueAtTime(2570,at);
+    for(const [t,hz] of [[.07,1510],[.125,1670],[.22,480],[.30,720],[.345,1260],[.505,1260],[.575,830],[.63,880]])
+      band.frequency.exponentialRampToValueAtTime(hz,at+t);
+    band.Q.setValueAtTime(2.5,at+.49);
+    band.Q.linearRampToValueAtTime(9,at+.68);
+    const s=c.createBufferSource();
+    s.buffer=burst;s.connect(band);s.start(at);
+  }
   function home(step,at){
     const bar=(step>>4)%16,k=step%16,i=bar%8;
     const [root,...chord]=voicings[i];
@@ -1170,7 +1185,7 @@ function createScore(c){
     else if(target!=null&&position<=target+.36)play(rim,now+wait,name==='star'?.06:.106,hz(n)/523);
     return wait;
   }
-  return {beat,home,cue,cut,master,signal:at=>play(burst,at,.16)};
+  return {beat,home,cue,cut,master,signal};
 }
 
 // 试听与实际飞行共用整首曲子，起飞从第一拍开始。
@@ -1783,10 +1798,21 @@ const enterRelay=(()=>{
     $('#result div+div b').textContent=best;
     $('#retry span').textContent=t('再飞一次','Fly again');
   }
-  function arrive(){
+  // 仍在上升时，拾取给现有速度再加一段推力。连吃限速，靠近顶边收力。
+  function bounce(rise=-vy){
+    const speed=clamp(rise+.19,.33,.46);
+    vy=-Math.min(speed,Math.sqrt(2*Math.max(0,y-.162)));
+    liftAt=time;
+  }
+  function touchTower(){
+    if(Math.abs(top(station)-y)>Math.max(.091,24/h))return;
     linkAt=time;
+    if(!auto)bounce();
+  }
+  function arrive(){
     magnet=Math.max(0,magnet-1);shield=Math.max(0,shield-1);boost=Math.max(0,boost-1);
     station++;u-=1;
+    touchTower();
     if(!auto){
       const lastRun=station===baseStation+relayChart.length-1;
       const next=lastRun&&boost?48:64;
@@ -1865,15 +1891,16 @@ const enterRelay=(()=>{
       if(!auto&&elapsed>=0){
         auto=true;assistY=y;
         station=Math.floor(assistAt);u=assistAt-station;
+        if(u===0)touchTower();
         segments=[segment(station),segment(station+1)];
         pending=bird=null;energy=charges=boost=magnet=shield=0;hud();
       }else if(elapsed>=dropSeconds){
         dt=elapsed-dropSeconds;
         nextDrop+=roundSteps*songTick;
-        auto=false;dropAt=null;pace=1;vy=-.19;
+        auto=false;dropAt=null;pace=1;
         station=endStation;baseStation=station+quietChart.length;u=0;span=64;bird=null;
         startCharge(quietChart.length);
-        y=top(station)-.036;linkAt=time;
+        y=top(station)-.036;touchTower();
         segments=[segment(station),segment(station+1)];
         say(t('接手飞行 · 轻点上浮','Your turn · Tap to climb'));hud();
       }else if(auto&&Math.floor(elapsed*3)!==Math.floor((elapsed-dt)*3))hud();
@@ -1917,11 +1944,7 @@ const enterRelay=(()=>{
       if(Math.hypot(dx/.145,dy/Math.max(.091,24/h)/radius)>1)continue;
       s.hit=time;
       s.hitY=magnet&&!s.key?y:s.y;
-      // 拾星后半拍到顶，靠近顶边按剩余空间收力，连吃不叠加速度。
-      pickAt=time;
-      if(y>.185&&time-liftAt>=4*songTick){
-        vy=-Math.min(.33,Math.sqrt(2*(y-.16)));liftAt=time;
-      }
+      pickAt=time;bounce();
       if(dropAt===null)collect(s);
       hud();
     }
@@ -2116,7 +2139,8 @@ const enterRelay=(()=>{
     const live=!less.matches&&mode==='flight';
     const react=(at,length)=>live?pulse(time-at,length):0;
     const age=live?time-jumpAt:-1,hop=pulse(age,.38),land=react(linkAt,.32);
-    const snap=react(pickAt,.105),lift=react(pickAt+.065,.32);
+    const snap=react(pickAt,.105),towerLift=react(linkAt+.065,.4);
+    const lift=Math.max(react(pickAt+.065,.32),towerLift);
     const block=react(guardAt,.29);
     const charge=dropAt!==null&&!auto?1:0;
     const run=live?thrust():0;
@@ -2127,7 +2151,7 @@ const enterRelay=(()=>{
     const pitch=auto||!live?0:clamp(vy*.25,-.09,.13);
     const gaze=-.88*pulse(age-.045,.39)-.42*land-.61*lift;
     ctx.save();
-    ctx.translate(x,z-(auto?size*.22*lift:0));ctx.scale(size/192,size/192);
+    ctx.translate(x,z-(auto?size*Math.max(.22*lift,.36*towerLift):0));ctx.scale(size/192,size/192);
     ctx.rotate(Math.max(Math.PI/30-tilt,pitch-.095*hop-.08*block-.076*lift));
     ctx.transform(1,0,-Math.tan(tilt),1,-1,6.5);
     // 压拍短收，起跳弹开。助推和 Drop 的加速、减速沿用飞行速度的缓动。
@@ -2308,7 +2332,11 @@ const enterRelay=(()=>{
       if(time-jumpAt>.18)jumpAt=time;
       return;
     }
-    vy=-.30;jumpAt=time;liftAt=-1;soundtrack.cue('flap');
+    // 点击和拾取相差一个十六分音符以内时，先拾取也能接上起跳。
+    if(time-liftAt<2*songTick){
+      if(jumpAt<liftAt)bounce(.30);
+    }else{vy=-.30;liftAt=-1}
+    jumpAt=time;soundtrack.cue('flap');
   }
   window.addEventListener('pagehide',remember);
   leave.onclick=exitGame;
