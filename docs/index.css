@@ -293,6 +293,7 @@ h1:lang(en) {font-size:clamp(14px,2.2vh,23px)}
   #air b {background:#fff;box-shadow:0 0 4px 1px #fff9;animation:windowlight var(--cycle) ease-in-out var(--phase) infinite}
   #air i {animation:beacon 12s ease-in-out infinite}
   #air i+i {animation-delay:1.14s}
+  .playing #air i {animation:none;opacity:calc(.14 + .86 * var(--pulse,0));scale:calc(.55 + .65 * var(--pulse,0))}
 }
 @keyframes drift {from{transform:translateX(-3.6%)}to{transform:translateX(3.6%)}}
 @keyframes star {0%,36%,52%,100%{opacity:.03;scale:.7}42%{opacity:1;scale:1.45}}

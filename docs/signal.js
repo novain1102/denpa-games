@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s);
 const button=$('#send'),video=$('video'),volume=$('#volume'),statusLine=$('.status'),about=$('dialog');
 const echo=$('#echo'),pen=echo.getContext('2d'),less=matchMedia('(prefers-reduced-motion: reduce)');
+const beacons=document.querySelectorAll('#air i');
 const words={
   zh:{
     game:'电波接力',brand:'电帕游戏',about:'关于电帕',tag:'汇聚同频，于此共振',
@@ -46,7 +47,7 @@ function resize(){
   echo.width=innerWidth;echo.height=innerHeight;
   if(valley&&!document.body.classList.contains('gaming')){
     drawValley();
-    document.querySelectorAll('#air i').forEach((lamp,i)=>{
+    beacons.forEach((lamp,i)=>{
       lamp.style.left=towers[i][0]*100+'%';lamp.style.top=towers[i][1]*100+'%';
     });
   }
@@ -56,49 +57,57 @@ function setScene(){
   document.body.classList.toggle('night',!valley);
   translate();
 }
+// 搜台声和猫的六次按键在同一段视频里，电塔也跟随它的播放位置。
+const pulses=[.5,.75,1];
 function animate(){
   const t=video.currentTime;
   pen.clearRect(0,0,echo.width,echo.height);
   if(!less.matches && valley){
     towers.forEach(([x,y],side)=>{
-      for(const hit of [.5,.75,1]){
+      let light=0;
+      for(const hit of pulses){
         const phase=(t-2*side-hit);
         if(phase<0 || phase>1) continue;
+        light=Math.max(light,1-phase/.21);
         pen.strokeStyle='rgba(255,255,255,'+(.84*(1-phase))+')';
         pen.beginPath();
         pen.arc(x*echo.width,y*echo.height,4+Math.min(innerHeight,innerWidth)*.20*phase,0,Math.PI*2);
         pen.stroke();
       }
+      beacons[side].style.setProperty('--pulse',light);
     });
   }else if(!less.matches){
     const rect=button.getBoundingClientRect(), y=rect.top+rect.height/2;
     const side=t<2?-1:1, start=side<0?rect.left-12:rect.right+12;
     const room=side<0?start:innerWidth-start;
-    for(const hit of [.5,.75,1]){
+    for(const hit of pulses){
       const phase=t%2-hit;
       if(phase<0 || phase>1)continue;
       pen.fillStyle='rgba(255,255,255,'+(.85*Math.sin(Math.PI*phase))+')';
       pen.fillRect(start+side*room*.78*(side<0?phase:1-phase),y,side*room*.18,1);
     }
   }
-  message(t<2.5?'':'received');
+  message(t<2+pulses[0]?'':'received');
   frame=requestAnimationFrame(animate);
 }
 function reset(){
   video.pause();
   cancelAnimationFrame(frame);
   pen.clearRect(0,0,echo.width,echo.height);
-  video.parentElement.classList.remove('playing');
+  document.body.classList.remove('playing');
   message('');
 }
 let sent=0;
 function play(){
-  soundtrack.signal();
   if(++sent===3){
-    sent=0;enterRelay();return;
+    sent=0;enterRelay();soundtrack.connect();return;
   }
+  soundtrack.start();
   video.currentTime=0;
-  video.play().catch(error=>{if(error.name!=='AbortError')reset()});
+  video.play().catch(error=>{
+    if(error.name==='AbortError')return;
+    reset();soundtrack.connect();
+  });
 }
 video.muted=true;
 volume.setAttribute('aria-pressed','false');
@@ -107,7 +116,7 @@ window.addEventListener('resize',resize);
 video.addEventListener('playing',()=>{
   if(video.paused)return;
   cancelAnimationFrame(frame);
-  if(!less.matches)video.parentElement.classList.add('playing');
+  if(!less.matches)document.body.classList.add('playing');
   animate();
 });
 video.addEventListener('ended',reset);
